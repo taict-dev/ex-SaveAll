@@ -6,6 +6,8 @@ Tệp này dùng định dạng Keep a Changelog và đánh số phiên bản th
 
 ### Added
 
+- Pick trên Instagram chọn đúng ảnh hoặc video trong bài đăng, carousel, Reels và Stories, đồng thời ghép tiếng khi video dùng DASH tách luồng.
+
 - Khởi tạo dự án TypeScript với WXT/Vite, dùng `BUILD_TARGET=store|full` để tạo hai gói riêng.
 - Thêm Vitest để kiểm thử cấu hình build và `verify-store-bundle.mjs` để kiểm tra nội dung gói `store`.
 - Thêm quy trình CI trên GitHub Actions để chạy kiểm thử và build cả hai bản.
