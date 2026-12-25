@@ -1,4 +1,5 @@
 # Chiến lược sản phẩm và phân phối ex-downloadAll
+Status: amended 2026-12-25
 
 **Giữ miễn phí 100% tính năng cốt lõi vĩnh viễn, dùng chung một bảng kiểm tra media và tách hai bản `store` và `full` ngay khi biên dịch.**
 
@@ -76,3 +77,7 @@ Phát hành trên Firefox AMO, cung cấp Companion tùy chọn và nhận đón
 
 - [Mô hình doanh thu](../biz/positioning.md#mô-hình-doanh-thu) ghi cam kết miễn phí toàn bộ tính năng cốt lõi.
 - [Các điều cấm](../../GUARDRAILS.md#tuyệt-đối-cấm-never) áp dụng khi duyệt thay đổi và phát hành.
+
+## Amendments
+
+- 2026-12-25 · § 5: Tên chính thức của tiện ích đã chốt là **DownloadAll**.

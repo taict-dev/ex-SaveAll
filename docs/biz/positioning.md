@@ -1,11 +1,11 @@
 # Định vị sản phẩm
 
-> updated 2026-12-25 · 1c9cead
+> updated 2026-12-25 · 3e81c77
 
 ## Chúng ta là gì
 
 **All-in-One Creator Media Grabber** là định vị của tiện ích giúp người sáng tạo tìm, chuyển định dạng và tải media ngay trong tab đang mở.
-Tên tiện ích chưa chốt.
+Tên chính thức của tiện ích là **DownloadAll**.
 Toàn bộ tính năng cốt lõi miễn phí 100% vĩnh viễn.
 
 ## Khách hàng mục tiêu
