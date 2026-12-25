@@ -1,7 +1,158 @@
 import { defineContentScript } from "wxt/utils/define-content-script";
+import type { MainHookMessage, MediaKind, RawMediaCandidate, RuntimeRequest } from "../src/core/types";
+
+const selector = "img, video, audio, a[href]";
+const downloadPath = /\.(?:pdf|zip|rar|7z|mp4|webm|mov|mp3|wav|m4a|flac|ogg|m3u8|mpd)$/i;
+
+function resolveUrl(value: string): URL | undefined {
+  if (!value.trim()) return;
+  try {
+    const url = new URL(value, document.baseURI);
+    if (["http:", "https:", "blob:"].includes(url.protocol)) return url;
+  } catch {
+    // Ignore malformed URLs in page markup.
+  }
+}
+
+function largestSrcset(srcset: string) {
+  let largest = "";
+  let max = 0;
+  for (const [, url, descriptor] of srcset.matchAll(/(?:^|,)\s*(\S+)(?:\s+(\d*\.?\d+)[wx])?\s*(?=,|$)/g)) {
+    const score = Number(descriptor ?? 1);
+    if (url && score > max) {
+      largest = url;
+      max = score;
+    }
+  }
+  return largest;
+}
+
+function dimensions(width: number, height: number) {
+  return width && height ? { width, height } : {};
+}
+
+function scan(element: Element, add: (candidate: Omit<RawMediaCandidate, "source">) => void) {
+  if (element instanceof HTMLImageElement) {
+    const image = {
+      kind: "image" as const,
+      ...dimensions(element.naturalWidth, element.naturalHeight),
+      ...(element.alt && { title: element.alt }),
+    };
+    add({ ...image, url: element.currentSrc || element.getAttribute("src") || "" });
+    const largest = largestSrcset(element.srcset);
+    if (largest) add({ ...image, url: largest });
+  } else if (element instanceof HTMLMediaElement) {
+    const video = element instanceof HTMLVideoElement;
+    const kind: MediaKind = video ? "video" : "audio";
+    const media = { kind, ...(video && dimensions(element.videoWidth, element.videoHeight)) };
+    add({ ...media, url: element.currentSrc || element.getAttribute("src") || "" });
+    const poster = video && element.getAttribute("poster");
+    if (poster) add({ kind: "image", url: poster });
+    for (const source of element.children) {
+      if (!(source instanceof HTMLSourceElement)) continue;
+      const url = source.getAttribute("src");
+      if (url) add({ ...media, url, ...(source.type && { mimeType: source.type }) });
+    }
+  } else if (element instanceof HTMLAnchorElement) {
+    if (!element.hasAttribute("download") && !downloadPath.test(element.pathname)) return;
+    const url = element.getAttribute("href");
+    if (url) add({ url, ...(element.type && { mimeType: element.type }) });
+  }
+}
 
 export default defineContentScript({
   matches: [],
   world: "ISOLATED",
-  main() {},
+  main() {
+    const seen = new Set<string>();
+    const pending = new Map<string, RawMediaCandidate>();
+    const roots = new Set<Element>();
+    let timer: number | undefined;
+
+    function schedule() {
+      timer ??= window.setTimeout(flush, 250);
+    }
+
+    function add(candidate: RawMediaCandidate) {
+      const url = resolveUrl(candidate.url);
+      if (!url) return;
+      const mimeType = candidate.mimeType?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+      const key = url.href + "\n" + mimeType;
+      if (seen.has(key)) return;
+      pending.set(key, { ...pending.get(key), ...candidate, url: url.href, ...(mimeType && { mimeType }) });
+      schedule();
+    }
+
+    function inspect(element: Element) {
+      scan(element, candidate => add({ ...candidate, source: "dom" }));
+    }
+
+    async function flush() {
+      for (const root of roots) {
+        if (root.matches(selector)) inspect(root);
+        root.querySelectorAll(selector).forEach(inspect);
+      }
+      roots.clear();
+      timer = undefined;
+      if (!pending.size) return;
+      const request: RuntimeRequest = {
+        type: "MEDIA_DISCOVERED",
+        documentUrl: location.href,
+        candidates: Array.from(pending.values()),
+      };
+      for (const key of pending.keys()) seen.add(key);
+      pending.clear();
+      try {
+        await chrome.runtime.sendMessage(request);
+      } catch {
+        // The extension may have reloaded while the page stayed open.
+      }
+    }
+
+    window.addEventListener("message", (event: MessageEvent<MainHookMessage | null>) => {
+      const data = event.data;
+      if (event.source !== window || data?.source !== "downloadall-main" || data?.type !== "MEDIA_CANDIDATE") return;
+      const payload = data.payload;
+      if (typeof payload?.url !== "string") return;
+      const { url, mimeType, sizeBytes, sizeStatus } = payload;
+      const candidate: RawMediaCandidate = { url, source: "hook" };
+      if (typeof mimeType === "string") candidate.mimeType = mimeType;
+      if (typeof sizeBytes === "number" && Number.isSafeInteger(sizeBytes) && sizeBytes >= 0) {
+        candidate.sizeBytes = sizeBytes;
+        candidate.sizeStatus = sizeStatus === "estimated" || sizeStatus === "unknown" ? sizeStatus : "actual";
+      }
+      add(candidate);
+    });
+
+    function collect(node: Node) {
+      if (!(node instanceof Element)) return;
+      if (node instanceof HTMLSourceElement && node.parentElement instanceof HTMLMediaElement) {
+        roots.add(node.parentElement);
+      } else {
+        roots.add(node);
+      }
+    }
+
+    function onMediaReady(event: Event) {
+      const element = event.target;
+      if (element instanceof HTMLImageElement || element instanceof HTMLMediaElement) inspect(element);
+    }
+
+    document.addEventListener("load", onMediaReady, true);
+    document.addEventListener("loadedmetadata", onMediaReady, true);
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        if (record.type === "attributes") collect(record.target);
+        else record.addedNodes.forEach(collect);
+      }
+      if (roots.size) schedule();
+    });
+    observer.observe(document, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["src", "srcset", "poster", "href", "download", "type"],
+    });
+    document.querySelectorAll(selector).forEach(inspect);
+  },
 });

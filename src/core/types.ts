@@ -1,0 +1,88 @@
+export type MediaKind = 'video' | 'image' | 'audio' | 'file';
+export type SizeStatus = 'actual' | 'estimated' | 'unknown';
+export type DiscoverySource = 'dom' | 'webRequest' | 'hook';
+export type DownloadJobStatus = 'queued' | 'downloading' | 'completed' | 'failed' | 'interrupted' | 'cancelled';
+
+export interface RawMediaCandidate {
+  url: string;
+  mimeType?: string;
+  width?: number;
+  height?: number;
+  sizeBytes?: number;
+  sizeStatus?: SizeStatus;
+  title?: string;
+  referrer?: string;
+  isBlob?: boolean;
+  source: DiscoverySource;
+  kind?: MediaKind;
+}
+
+export interface MediaVariant {
+  id: string;
+  url: string;
+  label: string;
+  mimeType?: string;
+  width?: number;
+  height?: number;
+  sizeBytes?: number;
+  sizeStatus: SizeStatus;
+  referrer?: string;
+  isBlob?: boolean;
+}
+
+export interface MediaItem {
+  id: string;
+  tabId: number;
+  documentUrl: string;
+  kind: MediaKind;
+  title: string;
+  source: DiscoverySource;
+  adapterId: string;
+  variants: MediaVariant[];
+  detectedAt: number;
+}
+
+export interface TabMediaState {
+  tabId: number;
+  documentUrl: string;
+  items: MediaItem[];
+}
+
+export interface DownloadJob {
+  id: string;
+  tabId: number;
+  mediaId: string;
+  variantId: string;
+  url: string;
+  filename: string;
+  status: DownloadJobStatus;
+  bytesReceived: number;
+  totalBytes: number;
+  downloadId?: number;
+  ruleId?: number;
+  error?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface MainHookMessage {
+  source: 'downloadall-main';
+  type: 'MEDIA_CANDIDATE';
+  payload: Omit<RawMediaCandidate, 'source'>;
+}
+
+export type RuntimeRequest =
+  | { type: 'MEDIA_DISCOVERED'; documentUrl: string; candidates: RawMediaCandidate[] }
+  | { type: 'GET_TAB_STATE'; tabId: number }
+  | { type: 'CLEAR_TAB_MEDIA'; tabId: number }
+  | { type: 'START_DOWNLOAD'; tabId: number; mediaId: string; variantId: string; filename?: string; referrer?: string }
+  | { type: 'CANCEL_DOWNLOAD'; jobId: string }
+  | { type: 'RETRY_DOWNLOAD'; jobId: string }
+  | { type: 'STATE_UPDATED'; tabId: number };
+
+export interface TabStateResponse {
+  tabId: number;
+  documentUrl: string;
+  items: MediaItem[];
+  jobs: DownloadJob[];
+}

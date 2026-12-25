@@ -5,10 +5,10 @@
 
 ## Giai đoạn 1 · Khởi tạo dự án
 
-- [ ] Khởi tạo TypeScript với WXT/Vite và khai báo các điểm vào cho worker, content script ở `ISOLATED` và `MAIN`, Offscreen Document, Popup và Side Panel.
-- [ ] Chỉ chấp nhận `BUILD_TARGET=store` hoặc `BUILD_TARGET=full`, dùng cùng giá trị để tạo manifest và định nghĩa hằng lúc biên dịch cho Vite.
-- [ ] Tách thư mục đầu ra theo từng bản và kiểm tra cả hai gói có thể nạp vào Chrome ở chế độ nhà phát triển.
-- [ ] Cấu hình Vitest với dữ liệu mẫu cục bộ và viết kiểm thử cho hai giá trị hợp lệ cùng trường hợp cấu hình sai.
+- [x] Khởi tạo TypeScript với WXT/Vite và khai báo các điểm vào cho worker, content script ở `ISOLATED` và `MAIN`, Offscreen Document, Popup và Side Panel.
+- [x] Chỉ chấp nhận `BUILD_TARGET=store` hoặc `BUILD_TARGET=full`, dùng cùng giá trị để tạo manifest và định nghĩa hằng lúc biên dịch cho Vite.
+- [x] Tách thư mục đầu ra theo từng bản và kiểm tra cả hai gói có thể nạp vào Chrome ở chế độ nhà phát triển.
+- [x] Cấu hình Vitest với dữ liệu mẫu cục bộ và viết kiểm thử cho hai giá trị hợp lệ cùng trường hợp cấu hình sai.
 
 ## Giai đoạn 2 · Phát hiện, xem và tải trực tiếp
 

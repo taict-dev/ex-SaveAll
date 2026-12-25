@@ -1,0 +1,207 @@
+:root {
+  color-scheme: light dark;
+  --surface: #fff;
+  --muted: #526273;
+  --line: #dfe5ea;
+  --subtle: #f3f6f8;
+  --accent: #096c61;
+  --primary: #087568;
+  --error: #af3030;
+  --estimate: #925403;
+  --video: #5348ad;
+  --audio: #a53273;
+  --image: #235fa7;
+  color: #192733;
+  background: var(--surface);
+  font: 13px/1.4 system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #171c22;
+    --muted: #a9b8c6;
+    --line: #343e48;
+    --subtle: #222a32;
+    --accent: #5dd7c3;
+    --primary: #0b756a;
+    --error: #ff9696;
+    --estimate: #f3bf70;
+    --video: #bcb5ff;
+    --audio: #ffa2d3;
+    --image: #91c7ff;
+    color: #edf3f8;
+  }
+}
+
+* { box-sizing: border-box; }
+body, h1, h2, h3, p { margin: 0; }
+
+.inspector {
+  display: flex;
+  flex-direction: column;
+  font-variant-numeric: tabular-nums;
+}
+
+.popup {
+  width: 400px;
+  min-width: 380px;
+  max-height: 580px;
+}
+
+.sidepanel {
+  width: 100%;
+  height: 100dvh;
+}
+
+button, select {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: inherit;
+  min-width: 0;
+  min-height: 30px;
+  padding: 4px 9px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+button { font-weight: 600; }
+button:enabled:hover, select:hover { background: var(--subtle); }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.toolbar, .line, .details, .filters, .filters button, h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.toolbar {
+  flex-wrap: wrap;
+  padding: 14px 14px 10px;
+}
+
+h1 {
+  font-size: 18px;
+  letter-spacing: -.6px;
+}
+
+.target { margin-right: auto; }
+
+.filters {
+  flex: none;
+  gap: 2px;
+  overflow-x: auto;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.filters button {
+  flex: 1 0 auto;
+  justify-content: center;
+  color: var(--muted);
+  padding: 8px 4px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 5px 5px 0 0;
+}
+
+.filters button:focus-visible { outline-offset: -2px; }
+.filters [aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
+
+.badge, .count {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.count { color: inherit; border-radius: 20px; padding: 1px 6px; }
+.target, .actual, .downloading, .completed, .complete { color: var(--accent); }
+.video { color: var(--video); }
+.audio { color: var(--audio); }
+.image { color: var(--image); }
+.estimated, .interrupted { color: var(--estimate); }
+.failed, .error, .notice { color: var(--error); }
+
+.media, .downloads {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.media { flex: 1 1 auto; }
+.downloads { flex: none; max-height: 220px; border-top: 1px solid var(--line); }
+.sidepanel .downloads { max-height: 40%; }
+
+h2 {
+  position: sticky;
+  top: 0;
+  background: var(--subtle);
+  font-size: 13px;
+  padding: 10px 14px;
+}
+
+article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+}
+
+article + article { border-top: 1px solid var(--line); }
+.line, .details:has(+ select), .meter:last-child, .error { grid-column: 1 / -1; }
+
+h3 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.details {
+  color: var(--muted);
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+
+.download {
+  background: var(--primary);
+  border-color: transparent;
+  color: white;
+  padding-inline: 13px;
+}
+
+.download:enabled:hover { background: color-mix(in srgb, var(--primary) 90%, black); }
+.meter { grid-column: 1; font-size: 11px; color: var(--muted); }
+
+progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin-bottom: 4px;
+  accent-color: var(--accent);
+}
+
+.empty {
+  text-align: center;
+  color: var(--muted);
+  padding: 32px 14px;
+}
+
+.notice, .error { overflow-wrap: anywhere; font-size: 12px; }
+.notice {
+  max-height: 80px;
+  overflow-y: auto;
+  padding: 8px 14px;
+  background: var(--subtle);
+}

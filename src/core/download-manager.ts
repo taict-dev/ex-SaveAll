@@ -1,0 +1,257 @@
+import { sanitizeFilename } from './media-resolver';
+import type { DownloadJob } from './types';
+
+const storageKey = 'downloadall_jobs_v1';
+const maxRuleId = 0x7fffffff;
+let ruleCounter = Date.now() % maxRuleId;
+
+interface DownloadParams {
+  tabId: number;
+  mediaId: string;
+  variantId: string;
+  url: string;
+  filename: string;
+  referrer?: string;
+  totalBytes?: number;
+}
+
+interface StoredJob extends DownloadJob {
+  referrer?: string;
+}
+
+function isActive(job: DownloadJob): boolean {
+  return job.status === 'queued' || job.status === 'downloading';
+}
+
+async function readJobs(): Promise<StoredJob[]> {
+  const stored = (await chrome.storage.session.get(storageKey))[storageKey];
+  return Array.isArray(stored) ? stored : [];
+}
+
+async function saveJobs(jobs: StoredJob[]): Promise<void> {
+  await chrome.storage.session.set({ [storageKey]: jobs });
+}
+
+// A download event can arrive before the download ID has been saved.
+let pending = Promise.resolve();
+
+function withJobs<T>(operation: (jobs: StoredJob[]) => Promise<T>): Promise<T> {
+  const result = pending.then(readJobs).then(operation);
+  pending = result.then(() => undefined, () => undefined);
+  return result;
+}
+
+function ruleFilter(url: string): chrome.declarativeNetRequest.RuleCondition {
+  const target = new URL(url);
+  target.hash = '';
+  const exact = target.href;
+  if (/[|*^]/.test(exact)) {
+    return { regexFilter: '^' + exact.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$' };
+  }
+  return { urlFilter: '|' + exact + '|' };
+}
+
+async function installReferrerRule(url: string, referrer: string, jobs: StoredJob[]): Promise<number> {
+  const rules = await chrome.declarativeNetRequest.getSessionRules();
+  const filter = ruleFilter(url);
+  const owned = new Set(jobs.filter(isActive).map(job => job.ruleId));
+  const stale = rules.filter(rule => !owned.has(rule.id)
+    && rule.condition.urlFilter === filter.urlFilter && rule.condition.regexFilter === filter.regexFilter
+    && rule.action.requestHeaders?.some(header => header.header.toLowerCase() === 'referer'));
+  const used = new Set(rules.map(rule => rule.id));
+  do {
+    ruleCounter = (ruleCounter % maxRuleId) + 1;
+  } while (used.has(ruleCounter));
+  const rule: chrome.declarativeNetRequest.Rule = {
+    id: ruleCounter,
+    priority: 1,
+    action: {
+      type: 'modifyHeaders' as chrome.declarativeNetRequest.RuleActionType,
+      requestHeaders: [{ header: 'Referer', operation: 'set' as chrome.declarativeNetRequest.HeaderOperation, value: referrer }],
+    },
+    condition: {
+      ...filter,
+      isUrlFilterCaseSensitive: true,
+      resourceTypes: ['xmlhttprequest', 'media', 'image', 'other'] as chrome.declarativeNetRequest.ResourceType[],
+    },
+  };
+  const removeRuleIds = stale.map(entry => entry.id);
+  await chrome.declarativeNetRequest.updateSessionRules({ addRules: [rule], removeRuleIds });
+  for (const job of jobs) {
+    if (job.ruleId !== undefined && removeRuleIds.includes(job.ruleId)) delete job.ruleId;
+  }
+  return rule.id;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function removeRule(job: DownloadJob, jobs: StoredJob[]): Promise<void> {
+  if (job.ruleId === undefined) return;
+  try {
+    if (!jobs.some(other => other !== job && isActive(other) && other.ruleId === job.ruleId)) {
+      await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [job.ruleId] });
+    }
+    delete job.ruleId;
+  } catch (error) {
+    job.error = [job.error, errorMessage(error)].filter(Boolean).join(' · ');
+  }
+}
+
+async function startJob(jobs: StoredJob[], params: DownloadParams): Promise<DownloadJob> {
+  const now = Date.now();
+  const job: StoredJob = {
+    id: crypto.randomUUID(),
+    tabId: params.tabId,
+    mediaId: params.mediaId,
+    variantId: params.variantId,
+    url: params.url,
+    filename: sanitizeFilename(params.filename),
+    status: 'queued',
+    bytesReceived: 0,
+    totalBytes: params.totalBytes ?? 0,
+    createdAt: now,
+    updatedAt: now,
+  };
+  if (params.referrer) job.referrer = params.referrer;
+  jobs.push(job);
+  try {
+    if (job.referrer && /^https?:\/\//i.test(job.url)) {
+      job.ruleId = await installReferrerRule(job.url, job.referrer, jobs);
+    }
+    await saveJobs(jobs);
+    job.downloadId = await chrome.downloads.download({ url: job.url, filename: job.filename, saveAs: false });
+    job.status = 'downloading';
+  } catch (error) {
+    job.status = 'failed';
+    job.error = errorMessage(error);
+    await removeRule(job, jobs);
+  }
+  job.updatedAt = Date.now();
+  await saveJobs(jobs);
+  return job;
+}
+
+function updateProgress(job: DownloadJob, received?: number, total?: number): void {
+  if (received !== undefined && received >= 0) job.bytesReceived = received;
+  if (total !== undefined && total >= 0) job.totalBytes = total;
+}
+
+function updateStatus(job: DownloadJob, state?: string, error?: string): void {
+  if (state === 'complete') {
+    job.status = 'completed';
+    job.bytesReceived = Math.max(job.totalBytes, job.bytesReceived);
+    if (job.totalBytes <= 0) job.totalBytes = job.bytesReceived;
+    delete job.error;
+  } else if (state === 'interrupted') {
+    job.status = 'interrupted';
+  } else if (state === 'in_progress') {
+    job.status = 'downloading';
+  }
+  if (error) job.error = error;
+}
+
+export class DownloadManager {
+  async loadJobs(): Promise<DownloadJob[]> {
+    await pending;
+    return readJobs();
+  }
+
+  async getJobsForTab(tabId: number): Promise<DownloadJob[]> {
+    return withJobs(async jobs => {
+      const tabJobs = jobs.filter(job => job.tabId === tabId);
+      let changed = false;
+      for (const job of tabJobs) {
+        if (!isActive(job) || job.downloadId === undefined) continue;
+        const [download] = await chrome.downloads.search({ id: job.downloadId }).catch(() => []);
+        if (!download) continue;
+        const { bytesReceived, totalBytes, status, error } = job;
+        updateProgress(job, download.bytesReceived, download.totalBytes);
+        updateStatus(job, download.state, download.error);
+        if (job.bytesReceived === bytesReceived && job.totalBytes === totalBytes && job.status === status && job.error === error) continue;
+        job.updatedAt = Date.now();
+        if (!isActive(job)) await removeRule(job, jobs);
+        changed = true;
+      }
+      if (changed) await saveJobs(jobs);
+      return tabJobs;
+    });
+  }
+
+  async startDownload(params: DownloadParams): Promise<DownloadJob> {
+    return withJobs(jobs => startJob(jobs, params));
+  }
+
+  async handleDownloadDelta(delta: chrome.downloads.DownloadDelta): Promise<DownloadJob | null> {
+    return withJobs(async jobs => {
+      const job = jobs.find(entry => entry.downloadId === delta.id);
+      if (!job) return null;
+      if (!isActive(job)) return job;
+
+      const change: chrome.downloads.DownloadDelta & { bytesReceived?: { current?: number } } = delta;
+      updateProgress(job, change.bytesReceived?.current, delta.totalBytes?.current);
+      updateStatus(job, delta.state?.current, delta.error?.current);
+      job.updatedAt = Date.now();
+      if (!isActive(job)) await removeRule(job, jobs);
+      await saveJobs(jobs);
+      return job;
+    });
+  }
+
+  async cancelDownload(jobId: string): Promise<DownloadJob | null> {
+    return withJobs(async jobs => {
+      const job = jobs.find(entry => entry.id === jobId);
+      if (!job) return null;
+      if (!isActive(job)) return job;
+      if (job.downloadId !== undefined) await chrome.downloads.cancel(job.downloadId);
+      await removeRule(job, jobs);
+      job.status = 'cancelled';
+      job.updatedAt = Date.now();
+      await saveJobs(jobs);
+      return job;
+    });
+  }
+
+  async retryDownload(jobId: string): Promise<DownloadJob | null> {
+    return withJobs(async jobs => {
+      const job = jobs.find(entry => entry.id === jobId);
+      if (!job || !['failed', 'interrupted', 'cancelled'].includes(job.status)) return null;
+      return startJob(jobs, job);
+    });
+  }
+
+  async recoverJobsOnStartup(): Promise<{ jobs: DownloadJob[]; removedRuleIds: number[] }> {
+    return withJobs(async jobs => {
+      const downloads = await chrome.downloads.search({ limit: 0 });
+      const byId = new Map(downloads.map(download => [download.id, download]));
+      const owned = new Set<number>();
+      for (const job of jobs) {
+        if (!isActive(job)) continue;
+        const download = job.downloadId === undefined ? undefined : byId.get(job.downloadId);
+        updateProgress(job, download?.bytesReceived, download?.totalBytes);
+        updateStatus(job, download?.state ?? 'interrupted', download?.error);
+        job.updatedAt = Date.now();
+        if (isActive(job) && job.ruleId !== undefined) owned.add(job.ruleId);
+      }
+
+      const rules = await chrome.declarativeNetRequest.getSessionRules();
+      const removedRuleIds = rules.map(rule => rule.id).filter(id => !owned.has(id));
+      if (removedRuleIds.length) {
+        try {
+          await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: removedRuleIds });
+        } catch (error) {
+          console.error('[DownloadAll] Rule cleanup failed', error);
+          removedRuleIds.length = 0;
+        }
+      }
+      const remaining = new Set(rules.map(rule => rule.id));
+      for (const id of removedRuleIds) remaining.delete(id);
+      for (const job of jobs) {
+        if (job.ruleId !== undefined && !remaining.has(job.ruleId)) delete job.ruleId;
+      }
+      await saveJobs(jobs);
+      return { jobs, removedRuleIds };
+    });
+  }
+}
