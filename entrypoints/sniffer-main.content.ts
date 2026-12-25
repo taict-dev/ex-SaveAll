@@ -2,6 +2,8 @@ import { defineContentScript } from "wxt/utils/define-content-script";
 import { extractFacebookMediaForVideo, extractFacebookMediaFromText, hasFacebookMediaMarker, isFacebookHost, type FacebookExtractedMedia } from "../src/core/fb-extractor";
 import { classifyMediaKind, parseContentLength } from "../src/core/media-resolver";
 import type { MainHookMessage } from "../src/core/types";
+import { isXHost } from "../src/core/x-extractor";
+import { isXGraphql, rememberXResponse, resolveXVideo } from "../src/core/x-sniffer";
 
 const installed = Symbol.for("downloadall.mainHookInstalled");
 const maxFacebookTextLength = 5_000_000;
@@ -236,6 +238,7 @@ function hookFetch() {
           const { url, headers } = response;
           const contentType = headers.get("content-type");
           inspectResponse(url, contentType, headers.get("content-length"), args[0]);
+          if (isXGraphql(url)) return response.clone().text().then(rememberXResponse);
           if (!/json|text|javascript/i.test(contentType ?? "") && !url.includes("/api/graphql")) return;
           if (!isFacebookHost(url) && !isFacebookHost(location.href)) return;
           return response.clone().text().then((text) => emitFacebookMedia(text, url));
@@ -255,6 +258,11 @@ function hookXhr() {
     if (event.type !== "load" && this.readyState !== XMLHttpRequest.HEADERS_RECEIVED) return;
     if (event.type === "load") {
       observe(() => {
+        if (isXGraphql(this.responseURL || urls.get(this) || "")) {
+          if (this.responseType === "json") rememberXResponse(this.response);
+          else if (!this.responseType || this.responseType === "text") rememberXResponse(this.responseText);
+          return;
+        }
         if (this.responseType !== "" && this.responseType !== "text") return;
         if (isFacebookHost(this.responseURL) || isFacebookHost(location.href)) emitFacebookMedia(this.responseText, this.responseURL || urls.get(this));
       });
@@ -315,6 +323,7 @@ export default defineContentScript({
     observe(hookXhr);
     observe(hookMediaSource);
     observe(() => {
+      if (isXHost(location.hostname)) window.addEventListener("message", resolveXVideo);
       if (!isFacebookHost(location.href)) return;
       window.addEventListener("message", resolveFacebookVideo);
       if (document.readyState === "loading") {
