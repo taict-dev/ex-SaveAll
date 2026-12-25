@@ -1,3 +1,5 @@
+import { isTikTokHost } from "../src/core/tiktok-extractor";
+import { cacheTikTokResponse, resolveTikTokPick } from "../src/adapters/tiktok-main";
 import { defineContentScript } from "wxt/utils/define-content-script";
 import { extractFacebookMediaForVideo, extractFacebookMediaFromText, hasFacebookMediaMarker, isFacebookHost, type FacebookExtractedMedia } from "../src/core/fb-extractor";
 import { classifyMediaKind, parseContentLength } from "../src/core/media-resolver";
@@ -237,6 +239,7 @@ function hookFetch() {
           const contentType = headers.get("content-type");
           inspectResponse(url, contentType, headers.get("content-length"), args[0]);
           if (!/json|text|javascript/i.test(contentType ?? "") && !url.includes("/api/graphql")) return;
+          if (isTikTokHost(location.hostname) && url.includes("/api/")) return response.clone().text().then(cacheTikTokResponse);
           if (!isFacebookHost(url) && !isFacebookHost(location.href)) return;
           return response.clone().text().then((text) => emitFacebookMedia(text, url));
         })
@@ -255,6 +258,10 @@ function hookXhr() {
     if (event.type !== "load" && this.readyState !== XMLHttpRequest.HEADERS_RECEIVED) return;
     if (event.type === "load") {
       observe(() => {
+        if (isTikTokHost(location.hostname) && this.responseURL.includes("/api/")) {
+          if (["", "text", "json"].includes(this.responseType)) cacheTikTokResponse(this.response);
+          return;
+        }
         if (this.responseType !== "" && this.responseType !== "text") return;
         if (isFacebookHost(this.responseURL) || isFacebookHost(location.href)) emitFacebookMedia(this.responseText, this.responseURL || urls.get(this));
       });
@@ -311,6 +318,7 @@ export default defineContentScript({
   main() {
     if (Reflect.has(window, installed)) return;
     if (!Reflect.defineProperty(window, installed, { value: true })) return;
+    if (isTikTokHost(location.hostname)) window.addEventListener("saveall-tiktok-pick", event => observe(() => resolveTikTokPick(event)), true);
     observe(hookFetch);
     observe(hookXhr);
     observe(hookMediaSource);

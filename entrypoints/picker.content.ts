@@ -1,3 +1,4 @@
+import { isTikTokHost, type TikTokMedia } from '../src/core/tiktok-extractor';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { extractFacebookVideoId, extractPosterToken, isFacebookHost, type FacebookExtractedMedia } from '../src/core/fb-extractor';
 import { rewriteToMaxRes } from '../src/core/max-res-rewriter';
@@ -560,6 +561,28 @@ async function capturedVideos(tabId: number | undefined, target?: Element): Prom
   }
 }
 
+function tikTokSelection(target: Element): PickedMedia[] {
+  const video = target instanceof HTMLVideoElement ? target : largestVisible(target.querySelectorAll('video'));
+  const element = video ?? target;
+  element.removeAttribute('data-saveall-result');
+  element.dispatchEvent(new Event('saveall-tiktok-pick', { bubbles: true }));
+  const result = element.getAttribute('data-saveall-result');
+  if (!result) return [];
+  element.removeAttribute('data-saveall-result');
+  try {
+    const items: TikTokMedia[] = JSON.parse(result);
+    return items.filter(item => ['video', 'image', 'audio'].includes(item.kind) && typeof item.title === 'string' && typeof item.url === 'string' && /^https?:\/\//i.test(item.url) && httpUrl(item.url))
+      .map(item => ({
+        kind: item.kind, title: item.title, url: item.url,
+        preview: httpUrl(item.preview) ?? (video ? findVideoPreview(video) : undefined),
+        duration: item.duration ?? (item.kind === 'video' ? video?.duration : undefined),
+        resolution: deriveVariantLabel(item),
+      }));
+  } catch {
+    return [];
+  }
+}
+
 function populateCard(list: HTMLElement, target: Element, download: Download, tabId?: number) {
   const entries: ZipRequest['entries'] = [];
   const seen = new Set<string>();
@@ -577,11 +600,23 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
     container.append(row);
     return true;
   }
-  for (const item of scanSelection(target)) {
+  const tiktok = isTikTokHost(location.hostname);
+  const matched = tiktok ? tikTokSelection(target) : [];
+  const selection = matched.length ? matched : tiktok && target.querySelectorAll('[data-player-item-id], article').length > 1 ? [] : scanSelection(target);
+  for (const item of selection) {
+    if (matched.length) {
+      list.append(mediaRow(item, download));
+      if (item.kind === 'image' && item.url) entries.push({ url: item.url, kind: item.kind, filename: zipFilename(item, item.url, entries.length + 1) });
+      continue;
+    }
     if (!add(item) || !item.url) continue;
     entries.push({ url: item.url, kind: item.kind, filename: zipFilename(item, item.url, entries.length + 1) });
   }
   if (!list.childElementCount) list.append(node('p', 'hint', 'No photos or videos here. Pick a different element.'));
+  if (tiktok) {
+    if (entries.some(entry => entry.kind === 'video')) for (const row of placeholders) row.remove();
+    return entries;
+  }
   if (placeholders.length) {
     const facebook = isFacebookHost(location.href);
     const hint = node('p', 'hint', facebook ? 'Looking for this video…' : 'Looking for video/audio streams in this tab…');
@@ -796,7 +831,7 @@ export default defineContentScript({
       const direct = layers.find(hasMediaInside);
       if (direct) return direct;
       for (const { container, media } of nearbyMedia(layers)) {
-        if (hasMediaInside(media)) return story ? media : container;
+        if (hasMediaInside(media)) return story || isTikTokHost(location.hostname) ? media : container;
       }
       if (story) {
         let closest: Element | undefined;
