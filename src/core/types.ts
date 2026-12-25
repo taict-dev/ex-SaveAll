@@ -97,8 +97,12 @@ export type OffscreenRequest =
 export type RuntimeRequest =
   | { type: 'MEDIA_DISCOVERED'; documentUrl: string; candidates: RawMediaCandidate[] }
   | { type: 'RESCAN_TAB' }
+  | { type: 'START_PICKER' }
+  | { type: 'STOP_PICKER' }
   | { type: 'GET_TAB_STATE'; tabId: number }
   | { type: 'CLEAR_TAB_MEDIA'; tabId: number }
+  | { type: 'QUICK_DOWNLOAD'; url: string; kind: MediaKind; title?: string; referrer?: string }
+  | { type: 'QUICK_DOWNLOAD_ZIP'; entries: Array<{ url: string; filename: string; kind: MediaKind }>; convert?: ImageConvertOptions }
   | { type: 'START_DOWNLOAD'; tabId: number; mediaId: string; variantId: string; filename?: string; referrer?: string }
   | { type: 'CONVERT_AND_DOWNLOAD_IMAGE'; tabId: number; mediaId: string; variantId: string; options: ImageConvertOptions; filename?: string }
   | { type: 'DOWNLOAD_BATCH_ZIP'; tabId: number; mediaIds: string[]; template?: string; convert?: ImageConvertOptions }

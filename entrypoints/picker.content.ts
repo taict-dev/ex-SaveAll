@@ -1,0 +1,554 @@
+import { defineContentScript } from 'wxt/utils/define-content-script';
+import { rewriteToMaxRes } from '../src/core/max-res-rewriter';
+import { buildCanonicalMediaKey, classifyMediaKind, deriveVariantLabel, sanitizeFilename } from '../src/core/media-resolver';
+import type { MediaKind, RuntimeRequest } from '../src/core/types';
+import type { TabStateResponse } from '../src/core/types';
+
+type PickedMedia = {
+  kind: Extract<MediaKind, 'image' | 'video'>;
+  title: string;
+  url?: string;
+  preview?: string;
+  resolution: string;
+};
+
+type ZipRequest = Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD_ZIP' }>;
+type DownloadRequest = ZipRequest | Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD' }>;
+
+function httpUrl(value: string | null | undefined): string | undefined {
+  if (!value?.trim()) return;
+  try {
+    const url = new URL(value, document.baseURI);
+    if (url.protocol === 'https:' || url.protocol === 'http:') return url.href;
+  } catch {
+    return;
+  }
+}
+
+function bestImage(img: HTMLImageElement) {
+  let best: string | undefined;
+  let score = 0;
+  for (const [, raw, descriptor] of img.srcset.matchAll(/(?:^|,)\s*(\S+)(?:\s+(\d*\.?\d+)[wx])?\s*(?=,|$)/gi)) {
+    const weight = Number(descriptor ?? 1);
+    if (weight <= score) continue;
+    const url = httpUrl(raw);
+    if (url) {
+      score = weight;
+      best = url;
+    }
+  }
+  return best ?? httpUrl(img.currentSrc) ?? (img.getAttribute('src')?.trim() ? httpUrl(img.src) : undefined);
+}
+
+function* backgrounds(element: Element): Generator<string, void> {
+  const css = getComputedStyle(element).backgroundImage;
+  for (const [, double, single, raw] of css.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi)) {
+    const url = httpUrl(double ?? single ?? raw);
+    if (url) yield url;
+  }
+}
+
+function dimensions(element: Element) {
+  if (element instanceof HTMLImageElement && element.naturalWidth) {
+    return { width: element.naturalWidth, height: element.naturalHeight };
+  }
+  if (element instanceof HTMLVideoElement && element.videoWidth) {
+    return { width: element.videoWidth, height: element.videoHeight };
+  }
+  const rect = element.getBoundingClientRect();
+  return { width: Math.round(rect.width), height: Math.round(rect.height) };
+}
+
+function photo(url: string, title: string, resolution: string): PickedMedia {
+  return { kind: 'image', url: rewriteToMaxRes(url).url, preview: url, title: title || 'image', resolution };
+}
+
+function* mediaOn(element: Element, minSize = 0): Generator<PickedMedia, void> {
+  if (element instanceof HTMLImageElement) {
+    const size = dimensions(element);
+    const rect = element.getBoundingClientRect();
+    if (size.width >= minSize && size.height >= minSize && rect.width >= minSize && rect.height >= minSize) {
+      const url = bestImage(element);
+      if (url) yield photo(url, element.alt, deriveVariantLabel(size));
+    }
+  } else if (element instanceof HTMLVideoElement) {
+    const poster = httpUrl(element.getAttribute('poster'));
+    const video = {
+      kind: 'video' as const,
+      title: element.title || element.getAttribute('aria-label') || 'video',
+      preview: poster,
+      resolution: deriveVariantLabel(dimensions(element)),
+    };
+    const src = element.getAttribute('src')?.trim() ? element.src : undefined;
+    const active = element.currentSrc || src;
+    const blob = active?.startsWith('blob:');
+    if (blob) yield video;
+    const sources = [element.currentSrc, src, ...Array.from(element.querySelectorAll(':scope > source[src]'), source => source.getAttribute('src'))];
+    let direct = false;
+    for (const source of sources) {
+      const url = httpUrl(source);
+      if (!url) continue;
+      direct = true;
+      yield { ...video, url };
+    }
+    if (!direct && !blob) yield video;
+    if (poster) yield photo(poster, 'poster', video.resolution);
+  }
+  for (const url of backgrounds(element)) {
+    const rect = element.getBoundingClientRect();
+    if (rect.width < minSize || rect.height < minSize) break;
+    yield photo(url, 'image', deriveVariantLabel(dimensions(element)));
+  }
+}
+
+function pageRoot(element: Element) {
+  return element === document.body || element === document.documentElement;
+}
+
+function* scanSelection(element: Element): Generator<PickedMedia, void> {
+  yield* mediaOn(element, 80);
+  for (const child of element.querySelectorAll('*')) yield* mediaOn(child, 80);
+}
+
+function describe(element: Element) {
+  const name = element.localName;
+  if (element instanceof HTMLImageElement || element instanceof HTMLVideoElement) {
+    return name + ' · ' + deriveVariantLabel(dimensions(element));
+  }
+  if (pageRoot(element)) return 'Pick a smaller element';
+  const photos = element.getElementsByTagName('img').length;
+  const videos = element.getElementsByTagName('video').length;
+  const counts = [photos && photos + (photos === 1 ? ' photo' : ' photos'), videos && videos + (videos === 1 ? ' video' : ' videos')];
+  return [name, counts.filter(Boolean).join(', ')].filter(Boolean).join(' · ');
+}
+
+function quickRequest({ kind, title }: PickedMedia, url: string): DownloadRequest {
+  return { type: 'QUICK_DOWNLOAD', url, kind, title, referrer: location.href };
+}
+
+function zipFilename(item: PickedMedia, url: string, index: number) {
+  const suffix = new URL(url).pathname.match(/\.[a-z0-9]{1,10}$/i)?.[0] ?? (item.kind === 'image' ? '.jpg' : '.mp4');
+  const title = item.title.toLowerCase().endsWith(suffix.toLowerCase()) ? item.title : item.title + suffix;
+  return sanitizeFilename(index + '-' + title);
+}
+
+const styles = `
+  :host {
+    all: initial !important;
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 2147483647 !important;
+    pointer-events: none !important;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  .overlay {
+    --primary: #087568;
+    --focus: #0865df;
+    --muted: #526273;
+    --line: #dfe5ea;
+    --surface: #fff;
+    --subtle: #f3f6f8;
+    --shadow: 0 4px 22px #132e4933, 0 1px 4px #132e4926;
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    color: #192733;
+    font: 13px/1.4 system-ui, sans-serif;
+    direction: ltr;
+    text-align: left;
+  }
+  button, .card { pointer-events: auto; }
+  button {
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    padding: 6px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  button:hover { background: var(--subtle); }
+  button:disabled { opacity: .65; cursor: progress; }
+  button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .quick, .zip { color: white; background: var(--primary); border-color: transparent; }
+  .quick:hover, .zip:hover { background: #075c52; }
+  .quick {
+    position: absolute;
+    border-radius: 99px;
+    box-shadow: var(--shadow);
+    white-space: nowrap;
+    transform: translateX(-100%);
+  }
+  .highlight {
+    position: absolute;
+    border: 2px solid var(--focus);
+    background: #0865df12;
+    box-shadow: inset 0 0 0 1px #ffffffb3;
+  }
+  .badge, .notice {
+    position: absolute;
+    padding: 4px 8px;
+    border-radius: 6px;
+    color: white;
+    box-shadow: var(--shadow);
+  }
+  .badge {
+    background: var(--focus);
+    font-size: 12px;
+    font-weight: 600;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .notice { bottom: 20px; left: 50%; transform: translateX(-50%); background: #192733; }
+  .card {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    width: min(356px, 100% - 32px);
+    max-height: min(540px, 100% - 32px);
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  header, .item, .info { display: flex; align-items: center; gap: 8px; }
+  header { justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  .close { padding: 0; width: 28px; height: 28px; font-size: 19px; border: 0; }
+  .list { overflow: auto; overscroll-behavior: contain; padding: 4px 12px; }
+  .item { padding: 8px 0; }
+  .item + .item { border-top: 1px solid var(--line); }
+  .preview { width: 52px; height: 46px; border-radius: 6px; object-fit: cover; background: var(--subtle); display: grid; place-items: center; }
+  .details { flex: 1; min-width: 0; }
+  .title { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; margin-bottom: 3px; }
+  .info, .hint { color: var(--muted); font-size: 12px; }
+  .kind { padding: 1px 4px; background: var(--subtle); color: #235fa7; border-radius: 4px; font-size: 10px; }
+  .video { color: #5348ad; }
+  .hint { margin: 8px 0; }
+  .zip { margin: 8px 12px 12px; }
+`;
+
+function node<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = '') {
+  const el = document.createElement(tag);
+  el.className = className;
+  if (text) el.textContent = text;
+  return el;
+}
+
+function button(label: string, className = '') {
+  const control = node('button', className, label);
+  control.type = 'button';
+  return control;
+}
+
+type Download = (control: HTMLButtonElement, request: DownloadRequest) => void;
+
+function mediaRow(item: PickedMedia, download: Download) {
+  const row = node('div', 'item');
+  const image = item.kind === 'image';
+  const placeholder = node('span', 'preview', image ? 'IMG' : '▶');
+  if (item.preview) {
+    const thumbnail = node('img', 'preview');
+    thumbnail.alt = '';
+    thumbnail.loading = 'lazy';
+    thumbnail.onerror = () => thumbnail.replaceWith(placeholder);
+    thumbnail.src = item.preview;
+    row.append(thumbnail);
+  } else {
+    row.append(placeholder);
+  }
+  const info = node('div', 'info');
+  info.append(node('strong', 'kind ' + item.kind, image ? 'IMG' : 'VID'), node('span', '', item.resolution));
+  const details = node('div', 'details');
+  details.append(node('div', 'title', item.title), info);
+  row.append(details);
+  const { url } = item;
+  if (url) {
+    const save = button('Download');
+    save.onclick = () => download(save, quickRequest(item, url));
+    row.append(save);
+  } else {
+    row.append(node('span', 'hint', 'Stream'));
+  }
+  return row;
+}
+
+async function capturedVideos(tabId: number | undefined): Promise<PickedMedia[]> {
+  try {
+    const request: RuntimeRequest = { type: 'GET_TAB_STATE', tabId: tabId ?? -1 };
+    const state = await chrome.runtime.sendMessage<RuntimeRequest, TabStateResponse | undefined>(request);
+    if (!state?.items || (tabId !== undefined && state.tabId !== tabId)) return [];
+    const videos: PickedMedia[] = [];
+    for (const item of state.items) {
+      for (const variant of item.variants) {
+        const url = httpUrl(variant.url);
+        if (!url || variant.isBlob) continue;
+        if (item.kind !== 'video' && classifyMediaKind(url, variant.mimeType) !== 'video') continue;
+        videos.push({ url, kind: 'video', title: item.title || 'video', resolution: deriveVariantLabel(variant) });
+      }
+    }
+    return videos;
+  } catch {
+    return [];
+  }
+}
+
+function populateCard(list: HTMLElement, target: Element, download: Download, tabId?: number) {
+  const entries: ZipRequest['entries'] = [];
+  const seen = new Set<string>();
+  let needsStreams = false;
+  function add(item: PickedMedia) {
+    if (item.url) {
+      const key = buildCanonicalMediaKey(item.url);
+      if (seen.has(key)) return false;
+      seen.add(key);
+    }
+    list.append(mediaRow(item, download));
+    return true;
+  }
+  for (const item of scanSelection(target)) {
+    if (!add(item)) continue;
+    if (item.url) {
+      entries.push({ url: item.url, kind: item.kind, filename: zipFilename(item, item.url, entries.length + 1) });
+    } else {
+      needsStreams = true;
+    }
+  }
+  if (!list.childElementCount) list.append(node('p', 'hint', 'No photos or videos here. Pick a different element.'));
+  if (needsStreams) {
+    const hint = node('p', 'hint', 'Looking for video streams in this tab…');
+    hint.setAttribute('role', 'status');
+    list.append(hint);
+    void capturedVideos(tabId).then(videos => {
+      if (!list.isConnected) return;
+      const count = list.childElementCount;
+      for (const video of videos) add(video);
+      hint.textContent = list.childElementCount > count
+        ? 'Detected videos and streams in this tab'
+        : 'Detected blob/stream video — check detected streams in the Popup or Side Panel.';
+    });
+  }
+  return entries;
+}
+
+export default defineContentScript({
+  matches: [],
+  world: 'ISOLATED',
+  runAt: 'document_idle',
+  main(ctx) {
+    const host = document.createElement('div');
+    host.id = 'downloadall-picker-host';
+    if (document.getElementById(host.id)) return;
+    const shadow = host.attachShadow({ mode: 'closed' });
+    const style = document.createElement('style');
+    style.textContent = styles;
+    const overlay = node('div', 'overlay');
+    const quick = button('↓ Save', 'quick');
+    const highlight = node('div', 'highlight');
+    const badge = node('div', 'badge');
+    const card = node('section', 'card');
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-label', 'Picked media');
+    const notice = node('div', 'notice');
+    notice.setAttribute('role', 'status');
+    overlay.append(quick, highlight, badge, card, notice);
+    overlay.onclick = event => event.stopPropagation();
+    shadow.append(style, overlay);
+
+    let picking = false;
+    let target: Element | undefined;
+    let point: { x: number; y: number } | undefined;
+    let frame = 0;
+    let hideTimer = 0;
+    let noticeTimer = 0;
+    let tabId: number | undefined;
+
+    function cancelHide() {
+      window.clearTimeout(hideTimer);
+      hideTimer = 0;
+    }
+
+    function hideHover() {
+      cancelHide();
+      target = undefined;
+      quick.hidden = highlight.hidden = badge.hidden = true;
+    }
+
+    function hideSoon() {
+      if (!hideTimer && !quick.hidden) hideTimer = window.setTimeout(hideHover, 250);
+    }
+
+    function reset() {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      point = undefined;
+      picking = false;
+      hideHover();
+      window.clearTimeout(noticeTimer);
+      notice.hidden = card.hidden = true;
+      card.replaceChildren();
+    }
+
+    function notify(message: string) {
+      window.clearTimeout(noticeTimer);
+      notice.textContent = message;
+      notice.hidden = false;
+      noticeTimer = window.setTimeout(() => { notice.hidden = true; }, 2200);
+    }
+
+    async function download(control: HTMLButtonElement, request: DownloadRequest) {
+      control.disabled = true;
+      try {
+        const response = await chrome.runtime.sendMessage<DownloadRequest, { ok?: boolean; error?: string; job?: { tabId: number } }>(request);
+        const id = response?.job?.tabId;
+        if (id !== undefined && id >= 0) tabId = id;
+        if (control.isConnected && !control.hidden) {
+          notify(response?.ok && !response.error ? 'Download requested' : 'Could not start the download. Try again.');
+        }
+      } catch {
+        if (control.isConnected && !control.hidden) notify('Could not reach the extension. Reload this page and try again.');
+      } finally {
+        control.disabled = false;
+      }
+    }
+
+    function openCard(element: Element) {
+      reset();
+      const header = node('header');
+      const close = button('×', 'close');
+      close.setAttribute('aria-label', 'Close');
+      close.onclick = reset;
+      header.append(node('strong', '', 'Picked media'), close);
+      const list = node('div', 'list');
+      card.append(header, list);
+      const entries = populateCard(list, element, download, tabId);
+      if (entries.length >= 2) {
+        const zip = button('Download All (ZIP)', 'zip');
+        zip.onclick = () => void download(zip, { type: 'QUICK_DOWNLOAD_ZIP', entries });
+        card.append(zip);
+      }
+      card.hidden = false;
+      close.focus({ preventScroll: true });
+    }
+
+    function mark(element: Element, rect: DOMRect) {
+      if (target !== element) badge.textContent = describe(element);
+      target = element;
+      highlight.hidden = badge.hidden = false;
+      Object.assign(highlight.style, {
+        left: rect.left + 'px', top: rect.top + 'px', width: rect.width + 'px', height: rect.height + 'px',
+      });
+      badge.style.left = Math.max(0, Math.min(rect.left, innerWidth - badge.offsetWidth)) + 'px';
+      badge.style.top = Math.max(0, rect.top >= 28 ? rect.top - 28 : rect.top + 4) + 'px';
+    }
+
+    function track() {
+      frame = 0;
+      if (!point || !card.hidden) return;
+      for (const element of document.elementsFromPoint(point.x, point.y)) {
+        if (host.contains(element)) continue;
+        const rect = element.getBoundingClientRect();
+        if (picking) return mark(element, rect);
+        if (rect.width < 160 || rect.height < 120) continue;
+        if (element.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false) continue;
+        if (target !== element) {
+          const item = mediaOn(element).next().value;
+          if (!item) continue;
+          quick.textContent = item.kind === 'video' ? '↓ Video' : '↓ Image';
+          target = element;
+        }
+        cancelHide();
+        quick.hidden = false;
+        quick.style.left = Math.max(quick.offsetWidth + 8, Math.min(innerWidth, rect.right) - 8) + 'px';
+        quick.style.top = Math.max(8, Math.min(rect.top + 8, innerHeight - quick.offsetHeight - 8)) + 'px';
+        return;
+      }
+      if (picking) hideHover();
+      else hideSoon();
+    }
+
+    function schedule() {
+      if (point && !frame) frame = requestAnimationFrame(track);
+    }
+
+    function onViewportChange(event: Event) {
+      if (event.target === host || !card.hidden) return;
+      if (point) schedule();
+      else hideHover();
+    }
+
+    quick.onpointerenter = () => {
+      cancelHide();
+      point = undefined;
+    };
+    quick.onpointerleave = hideSoon;
+    quick.onclick = event => {
+      event.preventDefault();
+      if (!target) return;
+      const item = mediaOn(target).next().value;
+      if (!item) return hideHover();
+      if (!item.url) return openCard(target);
+      void download(quick, quickRequest(item, item.url));
+    };
+
+    function onMessage(message: RuntimeRequest, sender: chrome.runtime.MessageSender, reply: (response: { ok: boolean }) => void) {
+      if (message?.type !== 'START_PICKER' && message?.type !== 'STOP_PICKER') return false;
+      reset();
+      if (message.type === 'START_PICKER') {
+        const id = 'tabId' in message ? message.tabId : sender.tab?.id;
+        if (typeof id === 'number' && id >= 0) tabId = id;
+        picking = true;
+        notify('Click an element to pick media. Press Esc to cancel.');
+      }
+      reply({ ok: true });
+      return false;
+    }
+
+    reset();
+    document.documentElement.append(host);
+    chrome.runtime.onMessage.addListener(onMessage);
+    ctx.addEventListener(window, 'pointermove', event => {
+      if (!card.hidden || event.target === host) return;
+      point = { x: event.clientX, y: event.clientY };
+      schedule();
+    }, { capture: true, passive: true });
+    ctx.addEventListener(window, 'pointerout', event => {
+      if (event.relatedTarget) return;
+      point = undefined;
+      if (picking) hideHover();
+      else hideSoon();
+    }, { capture: true, passive: true });
+    ctx.addEventListener(window, 'scroll', onViewportChange, { capture: true, passive: true });
+    ctx.addEventListener(window, 'resize', onViewportChange);
+    ctx.addEventListener(window, 'click', event => {
+      if (!picking || event.target === host) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      const clicked = event.target;
+      if (!(clicked instanceof Element) || pageRoot(clicked)) {
+        notify('Pick a smaller element. Press Esc to cancel.');
+        return;
+      }
+      openCard(clicked);
+    }, { capture: true });
+    ctx.addEventListener(window, 'keydown', event => {
+      if (event.key !== 'Escape' || (!picking && card.hidden)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      reset();
+    }, { capture: true });
+    ctx.onInvalidated(() => {
+      chrome.runtime.onMessage.removeListener(onMessage);
+      reset();
+      host.remove();
+    });
+  },
+});

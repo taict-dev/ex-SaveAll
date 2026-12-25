@@ -190,13 +190,19 @@ export function mountInspector(root: HTMLElement, mode: "popup" | "sidepanel"): 
   let batchPending = false;
   const counts = new Map<Filter, HTMLElement>();
   const toolbar = element("header", "toolbar");
+  const pick = button("Pick", () => {
+    if (tabId === undefined) return;
+    void chrome.tabs.sendMessage(tabId, { type: "START_PICKER" } satisfies RuntimeRequest).catch(() => {});
+    if (mode === "popup") window.close();
+  }, "pick");
+  pick.disabled = true;
   const refresh = button("Refresh", () => void loadActiveTab(true));
   const clear = button("Clear", control => {
     if (tabId !== undefined) void run(control, { type: "CLEAR_TAB_MEDIA", tabId });
   });
   clear.disabled = true;
   clear.title = "Clear detected media for this tab";
-  toolbar.append(element("h1", "", "DownloadAll"), element("span", "badge target", __BUILD_TARGET__ === "store" ? "Store" : "Full"), refresh, clear);
+  toolbar.append(element("h1", "", "DownloadAll"), element("span", "badge target", __BUILD_TARGET__ === "store" ? "Store" : "Full"), pick, refresh, clear);
 
   const tabs = element("div", "filters");
   tabs.setAttribute("role", "group");
@@ -406,6 +412,7 @@ export function mountInspector(root: HTMLElement, mode: "popup" | "sidepanel"): 
       if (revision !== queryId) return;
       if (tabId !== tab?.id) {
         tabId = tab?.id;
+        pick.disabled = tabId === undefined;
         windowId = tab?.windowId;
         selected.clear();
         selectedMediaIds.clear();

@@ -4,11 +4,13 @@ import { getStoreHostPermissions } from "../src/config/build-target";
 import { DownloadManager } from "../src/core/download-manager";
 import { rewriteToMaxRes } from "../src/core/max-res-rewriter";
 import { classifyMediaKind, mergeCandidatesIntoState, parseContentLength, sanitizeFilename } from "../src/core/media-resolver";
-import type { DownloadJob, MediaItem, MediaVariant, OffscreenRequest, RawMediaCandidate, RuntimeRequest, TabMediaState, TabStateResponse, ZipJobEntry } from "../src/core/types";
+import type { DownloadJob, ImageConvertOptions, MediaItem, MediaKind, MediaVariant, OffscreenRequest, RawMediaCandidate, RuntimeRequest, TabMediaState, TabStateResponse, ZipJobEntry } from "../src/core/types";
 
 const tabStorageKey = "downloadall_tabs_v1";
 const maxTabItems = 200;
 type SavedTab = TabMediaState & { documentId?: string; previousDocumentId?: string };
+type QuickDownloadRequest = { type: "QUICK_DOWNLOAD"; url: string; kind: MediaKind; title?: string; referrer?: string };
+type QuickDownloadZipRequest = { type: "QUICK_DOWNLOAD_ZIP"; entries: { url: string; filename: string; kind: MediaKind }[]; convert?: ImageConvertOptions };
 type BlobRequest = Exclude<OffscreenRequest, { type: "REVOKE_BLOB" | "LIST_BLOBS" }>;
 type BlobResult = { blobUrl: string; sizeBytes: number } & (
   | { width: number; height: number; mimeType: string }
@@ -290,6 +292,49 @@ export default defineBackground(() => {
     return downloadBlob({ ...stream, type: "DOWNLOAD_DASH_STREAM", manifestUrl: request.url }, filename);
   }
 
+  async function quickDownload(request: QuickDownloadRequest, tabId: number) {
+    const pathname = new URL(request.url).pathname;
+    const title = request.title?.trim() || pathname.split("/").pop() || request.kind;
+    const manifest = pathname.match(/\.(m3u8|mpd)$/i)?.[1]?.toLowerCase();
+    if (manifest) {
+      const stream = {
+        type: "DOWNLOAD_STREAM",
+        tabId,
+        streamKind: manifest === "m3u8" ? "hls" : "dash",
+        url: request.url,
+        filename: title.replace(/\.(?:m3u8|mpd|mp4)$/i, "") + ".mp4",
+      } as const;
+      return downloadStream(stream);
+    }
+
+    const url = request.kind === "image" ? rewriteToMaxRes(request.url).url : request.url;
+    const fallback = request.kind === "image" ? ".jpg" : request.kind === "audio" ? ".mp3" : ".mp4";
+    const ext = new URL(url).pathname.match(/\.[a-z0-9]{1,10}$/i)?.[0] ?? fallback;
+    const filename = sanitizeFilename(title.toLowerCase().endsWith(ext.toLowerCase()) ? title : title + ext);
+    return manager.startDownload({
+      tabId,
+      mediaId: "quick-" + crypto.randomUUID(),
+      variantId: "direct",
+      url,
+      filename,
+      ...(request.referrer !== undefined && { referrer: request.referrer }),
+    });
+  }
+
+  async function quickDownloadZip(request: QuickDownloadZipRequest) {
+    const entries: ZipJobEntry[] = request.entries.map(({ url, filename, kind }) => ({
+      url: kind === "image" ? rewriteToMaxRes(url).url : url,
+      filename,
+      ...(kind === "image" && request.convert && { convert: request.convert }),
+    }));
+    return downloadBlob({
+      target: "offscreen",
+      type: "BUILD_ZIP",
+      jobId: crypto.randomUUID(),
+      entries,
+    }, sanitizeFilename("downloadall-picked.zip"));
+  }
+
   console.info("[DownloadAll] Service worker initialized", __BUILD_TARGET__);
   recoverJobs();
 
@@ -367,7 +412,7 @@ export default defineBackground(() => {
       .catch((error: unknown) => console.error("[DownloadAll] Download update failed", error));
   });
 
-  chrome.runtime.onMessage.addListener((request: RuntimeRequest, sender, sendResponse) => {
+  chrome.runtime.onMessage.addListener((request: RuntimeRequest | QuickDownloadRequest | QuickDownloadZipRequest, sender, sendResponse) => {
     function respond(result: Promise<unknown>): true {
       void result.then(sendResponse, (error: unknown) => {
         sendResponse({ error: error instanceof Error ? error.message : String(error) });
@@ -401,6 +446,15 @@ export default defineBackground(() => {
         return respond(downloadBatchZip(request));
       case "DOWNLOAD_STREAM":
         return respond(downloadStream(request));
+      case "QUICK_DOWNLOAD": {
+        const tabId = sender.tab?.id ?? -1;
+        return respond(quickDownload(request, tabId).then((job) => {
+          if (tabId >= 0) notifyViews(tabId);
+          return { ok: true, job };
+        }));
+      }
+      case "QUICK_DOWNLOAD_ZIP":
+        return respond(quickDownloadZip(request));
       case "CANCEL_DOWNLOAD":
         return respond(manager.cancelDownload(request.jobId).then(jobResponse));
       case "RETRY_DOWNLOAD":

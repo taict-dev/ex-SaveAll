@@ -196,14 +196,14 @@ h3 {
   flex-wrap: wrap;
 }
 
-.download {
+.pick, .download {
   background: var(--primary);
   border-color: transparent;
   color: white;
   padding-inline: 13px;
 }
 
-.download:enabled:hover { background: color-mix(in srgb, var(--primary) 90%, black); }
+.pick:enabled:hover, .download:enabled:hover { background: color-mix(in srgb, var(--primary) 90%, black); }
 .meter { grid-column: 1; font-size: 11px; color: var(--muted); }
 
 progress {
