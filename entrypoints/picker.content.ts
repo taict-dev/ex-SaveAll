@@ -336,13 +336,70 @@ function pickerMediaKey(kind: PickedMedia['kind'], url: string) {
   return `${kind}:${buildCanonicalMediaKey(url)}`;
 }
 
+function isVisible(element: Element) {
+  return element.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) !== false;
+}
+
+function largestVisible<T extends Element>(elements: Iterable<T>, minSize = 0) {
+  let best: T | undefined;
+  let largestArea = 0;
+  for (const element of elements) {
+    if (!isVisible(element)) continue;
+    const rect = element.getBoundingClientRect();
+    if (rect.width < minSize || rect.height < minSize) continue;
+    const width = Math.min(rect.right, innerWidth) - Math.max(rect.left, 0);
+    const height = Math.min(rect.bottom, innerHeight) - Math.max(rect.top, 0);
+    if (width <= 0 || height <= 0 || width * height <= largestArea) continue;
+    largestArea = width * height;
+    best = element;
+  }
+  return best;
+}
+
+function extractFacebookPostTitle(video: HTMLVideoElement): string | undefined {
+  function clean(value?: string | null) {
+    const text = value?.replace(/\s+/g, ' ').trim();
+    if (!text || /^(?:Facebook|Follow|Like|Comment|Share|Reels|Stories|Original audio|See more)$/i.test(text)) return;
+    return text.slice(0, 80).trimEnd();
+  }
+
+  const post = video.closest('[role="article"], [role="dialog"]');
+  const timestamp = /^(?:[\d\s:.,/-]+(?:am|pm)?|\d+\s*(?:s|m|h|d|w|secs?|mins?|hrs?|seconds?|minutes?|hours?|days?|weeks?|months?|years?) ago|yesterday|just now)$/i;
+  let container = post ?? video.parentElement;
+  let caption: string | undefined;
+  for (let depth = 0; container && !pageRoot(container) && depth < 10; depth++) {
+    const message = clean(container.querySelector('[data-ad-preview="message"], [data-ad-comet-preview="message"]')?.textContent);
+    const title = message ?? clean(container.querySelector('h1, h2')?.textContent);
+    if (title) return title;
+    if (!caption) {
+      for (const element of container.querySelectorAll('[dir="auto"]')) {
+        const text = element.textContent?.trim();
+        if (!text || text.length < 8 || text.length > 160 || timestamp.test(text)) continue;
+        caption = clean(text);
+        if (caption) break;
+      }
+    }
+    if (post) break;
+    container = container.parentElement;
+  }
+  return caption ?? clean(video.getAttribute('aria-label')) ?? clean(video.title)
+    ?? clean(document.title.replace(/^\s*\(\d+\)\s*/, '').replace(/\s+[|-]\s*Facebook\s*$/i, ''));
+}
+
 async function facebookStreams(target: Element): Promise<PickedMedia[]> {
   const videos = target instanceof HTMLVideoElement ? [target] : target.querySelectorAll('video');
-  const video = videos.length === 1 ? videos[0] : undefined;
+  const video = videos.length > 1 ? largestVisible(videos) ?? videos[0] : videos[0];
   if (!video) return [];
   const href = video.closest<HTMLAnchorElement>('a[href]')?.href;
   const hintVideoId = (href && extractFacebookVideoId(href)) || extractFacebookVideoId(location.href);
-  const hintPoster = extractPosterToken(video.getAttribute('poster') ?? '');
+  const poster = video.getAttribute('poster');
+  const hintPoster = extractPosterToken(poster ?? '');
+  let posterUrl = httpUrl(poster);
+  if (!posterUrl && video.parentElement) {
+    const image = largestVisible(video.parentElement.querySelectorAll('img'), minPickSize);
+    if (image) posterUrl = bestImage(image);
+  }
+  const postTitle = extractFacebookPostTitle(video);
   const requestId = crypto.randomUUID();
   const media = await new Promise<FacebookExtractedMedia[]>(resolve => {
     function finish(entries: FacebookExtractedMedia[]) {
@@ -373,9 +430,9 @@ async function facebookStreams(target: Element): Promise<PickedMedia[]> {
     const label = typeof entry.label === 'string' ? entry.label : '';
     const tier = label.match(/\b(HD|SD)\b/i)?.[1]?.toUpperCase();
     const height = entry.height || label.match(/\b(\d{3,4})p\b/i)?.[1];
-    const title = entry.kind === 'audio' ? 'Audio' : tier ? tier + ' MP4' : height ? height + 'p' : 'MP4';
+    const fallbackLabel = entry.kind === 'audio' ? 'Audio' : tier ? tier + ' MP4' : height ? height + 'p' : 'MP4';
     streams.push({
-      url, kind: entry.kind, title: 'Facebook ' + title,
+      url, kind: entry.kind, preview: posterUrl, title: postTitle ?? 'Facebook ' + fallbackLabel,
       resolution: entry.width && entry.height ? `${entry.width}×${entry.height}` : label,
       qualityRank: tier === 'HD' ? 0 : tier === 'SD' ? 1 : 2,
     });
@@ -412,26 +469,24 @@ async function capturedVideos(tabId: number | undefined): Promise<PickedMedia[]>
 function populateCard(list: HTMLElement, target: Element, download: Download, tabId?: number) {
   const entries: ZipRequest['entries'] = [];
   const seen = new Set<string>();
-  let needsStreams = false;
+  const placeholders: HTMLElement[] = [];
   function add(item: PickedMedia, container = list) {
     if (item.url) {
       const key = pickerMediaKey(item.kind, item.url);
       if (seen.has(key)) return false;
       seen.add(key);
     }
-    container.append(mediaRow(item, download));
+    const row = mediaRow(item, download);
+    if (!item.url) placeholders.push(row);
+    container.append(row);
     return true;
   }
   for (const item of scanSelection(target)) {
-    if (!add(item)) continue;
-    if (item.url) {
-      entries.push({ url: item.url, kind: item.kind, filename: zipFilename(item, item.url, entries.length + 1) });
-    } else {
-      needsStreams = true;
-    }
+    if (!add(item) || !item.url) continue;
+    entries.push({ url: item.url, kind: item.kind, filename: zipFilename(item, item.url, entries.length + 1) });
   }
   if (!list.childElementCount) list.append(node('p', 'hint', 'No photos or videos here. Pick a different element.'));
-  if (needsStreams) {
+  if (placeholders.length) {
     const facebook = isFacebookHost(location.href);
     const hint = node('p', 'hint', facebook ? 'Looking for this video…' : 'Looking for video/audio streams in this tab…');
     const streamList = node('div', 'stream-list');
@@ -445,7 +500,11 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
         window.setTimeout(() => void loadStreams(false), 1500);
         return;
       }
-      for (const stream of streams) add(stream, streamList);
+      if (streams.length) {
+        for (const row of placeholders) row.remove();
+        list.querySelector(':scope > p.hint:not([role="status"])')?.remove();
+        for (const stream of streams) add(stream, streamList);
+      }
       sortStreams(streamList);
       if (facebook) {
         hint.textContent = streams.length
@@ -615,21 +674,42 @@ export default defineContentScript({
       }
     }
 
+    function storyAreaAt(element: Element, x: number, y: number) {
+      if (!(element instanceof HTMLVideoElement || element instanceof HTMLImageElement) || !isVisible(element)) return 0;
+      const rect = element.getBoundingClientRect();
+      if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) return 0;
+      if (element instanceof HTMLImageElement && (rect.width < 160 || rect.height < 160 || !bestImage(element))) return 0;
+      return rect.width * rect.height;
+    }
+
     function resolvePickTarget(x: number, y: number, fallback?: Element): Element | undefined {
       const layers = layersAt(x, y, fallback);
+      const story = isFacebookHost(location.href) && location.pathname.startsWith('/stories/');
       const hasMediaInside = (element: Element) => {
+        if (story) return storyAreaAt(element, x, y) > 0;
         if (element instanceof HTMLVideoElement) return true;
         if (element instanceof HTMLImageElement) return !mediaOn(element, minPickSize).next().done;
         return withinPickArea(element) && !mediaOn(element, minPickSize).next().done;
       };
       const direct = layers.find(hasMediaInside);
       if (direct) return direct;
-      const top = layers[0];
-      if (!top) return;
       for (const { container, media } of nearbyMedia(layers)) {
-        if (hasMediaInside(media)) return container;
+        if (hasMediaInside(media)) return story ? media : container;
       }
-      return withinPickArea(top) ? top : undefined;
+      if (story) {
+        let closest: Element | undefined;
+        let smallestArea = Infinity;
+        for (const media of document.querySelectorAll('video, img')) {
+          const area = storyAreaAt(media, x, y);
+          if (area && area < smallestArea) {
+            closest = media;
+            smallestArea = area;
+          }
+        }
+        if (closest) return closest;
+      }
+      const top = layers[0];
+      return top && withinPickArea(top) ? top : undefined;
     }
 
     function* hoverTargets(x: number, y: number) {
@@ -654,7 +734,7 @@ export default defineContentScript({
       for (const element of hoverTargets(event.clientX, event.clientY)) {
         const rect = element.getBoundingClientRect();
         if (rect.width < 160 || rect.height < 120) continue;
-        if (element.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false) continue;
+        if (!isVisible(element)) continue;
         if (target !== element) {
           const item = mediaOn(element).next().value;
           if (!item) continue;
