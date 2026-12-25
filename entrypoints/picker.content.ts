@@ -1,3 +1,4 @@
+import { pickFullPlayer } from '#full-adapters';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { extractFacebookVideoId, extractPosterToken, isFacebookHost, type FacebookExtractedMedia } from '../src/core/fb-extractor';
 import { rewriteToMaxRes } from '../src/core/max-res-rewriter';
@@ -576,6 +577,14 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
     if (!item.url) placeholders.push(row);
     container.append(row);
     return true;
+  }
+  if (__BUILD_TARGET__ === 'full') {
+    const result = pickFullPlayer(target);
+    if (result) {
+      for (const item of result.items) add(item);
+      if (result.hint) list.append(node('p', 'hint', result.hint));
+      return entries;
+    }
   }
   for (const item of scanSelection(target)) {
     if (!add(item) || !item.url) continue;

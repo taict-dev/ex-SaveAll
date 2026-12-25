@@ -1,3 +1,4 @@
+import { installFullPlayer } from "#full-adapters";
 import { defineContentScript } from "wxt/utils/define-content-script";
 import { extractFacebookMediaForVideo, extractFacebookMediaFromText, hasFacebookMediaMarker, isFacebookHost, type FacebookExtractedMedia } from "../src/core/fb-extractor";
 import { classifyMediaKind, parseContentLength } from "../src/core/media-resolver";
@@ -311,6 +312,7 @@ export default defineContentScript({
   main() {
     if (Reflect.has(window, installed)) return;
     if (!Reflect.defineProperty(window, installed, { value: true })) return;
+    if (__BUILD_TARGET__ === "full") observe(installFullPlayer);
     observe(hookFetch);
     observe(hookXhr);
     observe(hookMediaSource);
