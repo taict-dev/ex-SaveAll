@@ -59,9 +59,11 @@ function scanFacebookScripts() {
 }
 
 const skipFiberKeys = new Set(["children", "_owner", "return", "sibling", "child", "alternate", "stateNode", "ref", "parentNode", "window", "document"]);
-const hdFields = new Set(["browser_native_hd_url", "playable_url_quality_hd", "hd_src_no_ratelimit", "hd_src"]);
-const sdFields = new Set(["browser_native_sd_url", "playable_url", "sd_src_no_ratelimit", "sd_src"]);
-const dashFields = new Set(["dash_manifest", "dash_manifest_xml_string", "playable_url_dash"]);
+const hdFields = new Set(["hdSrc", "hdSrcNoRatelimit", "browser_native_hd_url", "playable_url_quality_hd", "hd_src_no_ratelimit", "hd_src"]);
+const sdFields = new Set(["sdSrc", "sdSrcNoRatelimit", "browser_native_sd_url", "playable_url", "sd_src_no_ratelimit", "sd_src"]);
+const dashFields = new Set(["manifest", "dash_manifest", "dash_manifest_xml_string", "playable_url_dash"]);
+const playerMediaFields = [...hdFields, ...sdFields, ...dashFields];
+const videoIdFields = ["videoFBID", "video_id", "videoID", "videoId", "video_fbid", "story_id", "storyID", "storyId"];
 
 function ownValue(object: unknown, key: string): unknown {
   if (object && typeof object === "object") return Object.getOwnPropertyDescriptor(object, key)?.value;
@@ -83,17 +85,75 @@ function mp4Label(object: object, key: string) {
   return tier === "HD" ? "HD MP4" : tier === "SD" ? "SD MP4" : "MP4";
 }
 
+function findFacebookVideoFiber(video: HTMLVideoElement) {
+  const root = document.querySelector('[id^="mount_"]') || document.body;
+  if (!root) return;
+  const keys = Object.getOwnPropertyNames(root);
+  const key = keys.find((key) => key.startsWith("__reactContainer$")) ?? keys.find((key) => key.startsWith("__reactFiber$"));
+  if (!key) return;
+
+  const queue: object[] = [];
+  const seen = new WeakSet<object>();
+  function enqueue(fiber: unknown) {
+    if (queue.length >= 40_000 || !fiber || typeof fiber !== "object" || seen.has(fiber)) return;
+    seen.add(fiber);
+    queue.push(fiber);
+  }
+
+  enqueue(ownValue(root, key));
+  for (const fiber of queue) {
+    if (ownValue(fiber, "stateNode") === video) return fiber;
+    enqueue(ownValue(fiber, "child"));
+    enqueue(ownValue(fiber, "sibling"));
+  }
+}
+
 function facebookFiberMedia(video: HTMLVideoElement, hintVideoId: string | undefined, media: Map<string, FacebookExtractedMedia>) {
   const visited = new WeakSet<object>();
   let remaining = 400;
   let videoId: string | undefined;
   let fallbackId: string | undefined;
 
+  function readField(value: object, key: string, field: unknown) {
+    if (typeof field !== "string" || !field) return;
+    const isUrl = /^https?:\/\//i.test(field);
+    if (dashFields.has(key)) {
+      const isXml = field.startsWith("<?xml") || field.includes("<MPD");
+      if (!isXml && !isUrl) return;
+      const manifest = isXml ? { dash_manifest: field } : { playable_url_dash: field };
+      for (const entry of extractFacebookMediaFromText(JSON.stringify(manifest))) media.set(entry.url, entry);
+    } else if (isUrl) {
+      const label = mp4Label(value, key);
+      if (label) media.set(field, { url: field, kind: "video", mimeType: "video/mp4", label, quality: label === "HD MP4" ? "HD" : "SD" });
+    }
+  }
+
+  function readPlayerData(value: unknown) {
+    if (!value || typeof value !== "object") return;
+    videoId ??= numericId(value, ...videoIdFields);
+    fallbackId ??= numericId(value, "id");
+    for (const key of playerMediaFields) readField(value, key, ownValue(value, key));
+  }
+
+  function readPlayer(fiber: unknown) {
+    for (const props of [ownValue(fiber, "memoizedProps"), ownValue(fiber, "pendingProps"), fiber]) {
+      const implementations = ownValue(props, "implementations");
+      const metadata = ownValue(props, "coreVideoPlayerMetaData");
+      if (!metadata && !Array.isArray(implementations)) continue;
+      readPlayerData(metadata);
+      if (Array.isArray(implementations)) {
+        for (const implementation of implementations) readPlayerData(ownValue(implementation, "data"));
+      }
+      readPlayerData(props);
+      if (media.size) return;
+    }
+  }
+
   function walk(value: unknown, depth: number, inList = false) {
     if (!value || typeof value !== "object" || depth > 6 || !remaining || visited.has(value) || value instanceof Node || value === window) return;
     visited.add(value);
     remaining--;
-    const explicitId = numericId(value, "video_id", "videoID", "videoId", "video_fbid");
+    const explicitId = numericId(value, ...videoIdFields);
     const id = explicitId ?? numericId(value, "id");
     // Only a player outside a collection can establish the identity of the picked video.
     if (!inList) videoId ??= explicitId;
@@ -108,24 +168,22 @@ function facebookFiberMedia(video: HTMLVideoElement, hintVideoId: string | undef
       if (isList && !remaining) break;
       if (skipFiberKeys.has(key)) continue;
       const field = ownValue(value, key);
-      if (typeof field === "object") {
-        walk(field, depth + 1, isList);
-        continue;
-      }
-      if (typeof field !== "string" || !field) continue;
-      if (dashFields.has(key)) {
-        for (const entry of extractFacebookMediaFromText(JSON.stringify({ [key]: field }))) media.set(entry.url, entry);
-      } else if (/^https?:\/\//i.test(field)) {
-        const label = mp4Label(value, key);
-        if (label) media.set(field, { url: field, kind: "video", mimeType: "video/mp4", label, quality: label === "HD MP4" ? "HD" : "SD" });
-      }
+      if (typeof field === "object") walk(field, depth + 1, isList);
+      else readField(value, key, field);
     }
   }
 
   let level = Object.getOwnPropertyNames(video)
     .filter((key) => /^__react(?:Fiber|InternalInstance|Props)\$/.test(key))
     .map((key) => ownValue(video, key));
-  for (let i = 0; i < 35 && level.length && remaining; i++) {
+  if (!level.length) {
+    const fiber = findFacebookVideoFiber(video);
+    if (fiber) level.push(fiber);
+  }
+  const maxLevels = location.pathname.startsWith("/stories/") ? 50 : 40;
+  for (let i = 0; i < maxLevels && level.length; i++) {
+    for (const fiber of level) observe(() => readPlayer(fiber));
+    if (media.size) break;
     for (const fiber of level) observe(() => walk(fiber, 0));
     if (media.size) break;
     level = level.map((fiber) => ownValue(fiber, "return")).filter(Boolean);
