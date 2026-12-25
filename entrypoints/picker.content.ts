@@ -12,6 +12,7 @@ type PickedMedia = {
   audioUrl?: string;
   preview?: string;
   resolution: string;
+  duration?: number;
   sizeBytes?: number;
   qualityRank?: number;
 };
@@ -28,6 +29,17 @@ function formatSize(bytes?: number): string {
   if (bytes < 1024 ** 2) return Math.round(bytes / 1024) + ' KB';
   if (bytes < 1024 ** 3) return (bytes / 1024 ** 2).toFixed(1) + ' MB';
   return (bytes / 1024 ** 3).toFixed(1) + ' GB';
+}
+
+function formatDuration(seconds?: number): string {
+  if (seconds === undefined || !Number.isFinite(seconds) || seconds <= 0) return '';
+  const total = Math.round(seconds);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  return h > 0
+    ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+    : `${m}:${String(s).padStart(2, '0')}`;
 }
 
 function httpUrl(value: string | null | undefined): string | undefined {
@@ -328,8 +340,11 @@ function mediaRow(item: PickedMedia, download: Download) {
     row.append(placeholder);
   }
   const info = node('div', 'info');
+  const durationText = formatDuration(item.duration);
   const sizeNode = node('span', 'size', formatSize(item.sizeBytes));
-  info.append(node('strong', 'kind ' + item.kind, label.badge), node('span', '', item.resolution), sizeNode);
+  info.append(node('strong', 'kind ' + item.kind, label.badge), node('span', '', item.resolution));
+  if (durationText) info.append(node('span', 'size', durationText));
+  info.append(sizeNode);
   if (item.sizeBytes === undefined && item.url && /^https?:\/\//i.test(item.url)) {
     const request: RuntimeRequest = { type: 'PROBE_MEDIA_SIZE', url: item.url };
     void chrome.runtime.sendMessage<RuntimeRequest, { sizeBytes?: number } | undefined>(request).then(response => {
@@ -433,6 +448,7 @@ async function facebookStreams(target: Element): Promise<PickedMedia[]> {
   }
   const framePreview = captureVideoThumbnail(video);
   const preview = posterUrl ?? framePreview;
+  const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : undefined;
   const postTitle = extractFacebookPostTitle(video);
   const requestId = crypto.randomUUID();
   const media = await new Promise<FacebookExtractedMedia[]>(resolve => {
@@ -457,41 +473,27 @@ async function facebookStreams(target: Element): Promise<PickedMedia[]> {
   });
 
   const dashAudio = media.find(entry => entry?.kind === 'audio' && typeof entry.url === 'string' && /^https?:\/\//i.test(entry.url));
-  const bestDashVideo = [...media]
-    .filter(entry => entry?.kind === 'video' && entry.quality === 'DASH' && typeof entry.url === 'string' && /^https?:\/\//i.test(entry.url))
-    .sort((a, b) => (b.height ?? 0) - (a.height ?? 0) || (b.width ?? 0) - (a.width ?? 0))[0];
-  const hasSeparateAudio = Boolean(dashAudio);
+  const dashAudioUrl = dashAudio ? httpUrl(dashAudio.url) : undefined;
   const streams: PickedMedia[] = [];
-  if (bestDashVideo && dashAudio) {
-    const videoUrl = httpUrl(bestDashVideo.url);
-    const audioUrl = httpUrl(dashAudio.url);
-    if (videoUrl && audioUrl) {
-      const dims = bestDashVideo.width && bestDashVideo.height ? `${bestDashVideo.width}×${bestDashVideo.height}` : (bestDashVideo.label || 'HD');
-      streams.push({
-        url: videoUrl,
-        audioUrl,
-        kind: 'video',
-        preview,
-        title: postTitle ?? 'Facebook Video',
-        resolution: `${dims} · Video + Audio`,
-        qualityRank: -1,
-      });
-    }
-  }
   for (const entry of media) {
     if ((entry?.kind !== 'video' && entry?.kind !== 'audio') || typeof entry.url !== 'string' || !/^https?:\/\//i.test(entry.url)) continue;
     const url = httpUrl(entry.url);
     if (!url) continue;
     const label = typeof entry.label === 'string' ? entry.label : '';
     const tier = label.match(/\b(HD|SD)\b/i)?.[1]?.toUpperCase();
-    const height = entry.height || label.match(/\b(\d{3,4})p\b/i)?.[1];
-    const isDashVideoOnly = entry.kind === 'video' && entry.quality === 'DASH' && hasSeparateAudio;
+    const height = entry.height || Number(label.match(/\b(\d{3,4})p\b/i)?.[1] ?? 0);
     const fallbackLabel = entry.kind === 'audio' ? 'Audio' : tier ? tier + ' MP4' : height ? height + 'p' : 'MP4';
     const baseResolution = entry.width && entry.height ? `${entry.width}×${entry.height}` : label;
+    const shouldMux = entry.kind === 'video' && entry.quality === 'DASH' && Boolean(dashAudioUrl);
     streams.push({
-      url, kind: entry.kind, preview, title: postTitle ?? 'Facebook ' + fallbackLabel,
-      resolution: isDashVideoOnly ? `${baseResolution} · No audio` : baseResolution,
-      qualityRank: tier === 'HD' ? 0 : tier === 'SD' ? 1 : 2,
+      url,
+      ...(shouldMux && dashAudioUrl && { audioUrl: dashAudioUrl }),
+      kind: entry.kind,
+      preview,
+      duration,
+      title: postTitle ?? 'Facebook ' + fallbackLabel,
+      resolution: shouldMux ? `${baseResolution} · Video + Audio` : baseResolution,
+      qualityRank: shouldMux ? -1 : tier === 'HD' ? 0 : tier === 'SD' ? 1 : 2,
     });
   }
   return streams;
