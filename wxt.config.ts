@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'wxt';
-import { getContentScriptMatches, getOutputDirName, isFullTarget, resolveBuildTarget } from './src/config/build-target';
+import { getContentScriptMatches, getOutputDirName, getStoreHostPermissions, isFullTarget, resolveBuildTarget } from './src/config/build-target';
 
 const target = resolveBuildTarget(process.env.BUILD_TARGET);
 
@@ -36,7 +36,7 @@ export default defineConfig({
     name: isFullTarget(target) ? 'DownloadAll (Full)' : 'DownloadAll',
     description: 'All-in-One Creator Media Grabber',
     permissions: ['activeTab', 'storage', 'downloads', 'declarativeNetRequest', 'offscreen', 'sidePanel', 'webRequest'],
-    host_permissions: getContentScriptMatches(target),
+    host_permissions: isFullTarget(target) ? ['http://*/*', 'https://*/*'] : getStoreHostPermissions(),
     side_panel: { default_path: 'sidepanel.html' },
   },
 });

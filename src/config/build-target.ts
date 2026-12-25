@@ -17,7 +17,7 @@ export function getOutputDirName(target: BuildTarget): string {
   return `${target}-mv3`;
 }
 
-export function getStoreHostPermissions(): string[] {
+export function getStorePageMatches(): string[] {
   return [
     '*://*.tiktok.com/*',
     '*://*.instagram.com/*',
@@ -28,6 +28,19 @@ export function getStoreHostPermissions(): string[] {
   ];
 }
 
+export function getStoreHostPermissions(): string[] {
+  return [
+    ...getStorePageMatches(),
+    '*://*.fbcdn.net/*',
+    '*://*.cdninstagram.com/*',
+    '*://*.twimg.com/*',
+    '*://*.pinimg.com/*',
+    '*://*.tiktokcdn.com/*',
+    '*://*.tiktokcdn-us.com/*',
+    '*://*.byteoversea.com/*',
+  ];
+}
+
 export function getContentScriptMatches(target: BuildTarget): string[] {
-  return isFullTarget(target) ? ['http://*/*', 'https://*/*'] : getStoreHostPermissions();
+  return isFullTarget(target) ? ['http://*/*', 'https://*/*'] : getStorePageMatches();
 }

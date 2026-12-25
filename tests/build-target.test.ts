@@ -8,16 +8,28 @@ import {
   getContentScriptMatches,
   getOutputDirName,
   getStoreHostPermissions,
+  getStorePageMatches,
   resolveBuildTarget,
 } from "../src/config/build-target";
 
-const storeHosts = [
+const storePageHosts = [
   "*://*.tiktok.com/*",
   "*://*.instagram.com/*",
   "*://*.facebook.com/*",
   "*://*.x.com/*",
   "*://*.twitter.com/*",
   "*://*.pinterest.com/*",
+].sort();
+
+const storeHosts = [
+  ...storePageHosts,
+  "*://*.fbcdn.net/*",
+  "*://*.cdninstagram.com/*",
+  "*://*.twimg.com/*",
+  "*://*.pinimg.com/*",
+  "*://*.tiktokcdn.com/*",
+  "*://*.tiktokcdn-us.com/*",
+  "*://*.byteoversea.com/*",
 ].sort();
 
 describe("resolveBuildTarget", () => {
@@ -39,18 +51,19 @@ describe("getOutputDirName", () => {
 });
 
 describe("store access", () => {
-  it("requests exactly the six supported hosts", () => {
+  it("requests exactly the six page hosts and seven media CDNs", () => {
     expect([...getStoreHostPermissions()].sort()).toStrictEqual(storeHosts);
   });
 
-  it("matches content scripts to the store host permissions", () => {
-    expect([...getContentScriptMatches("store")].sort()).toStrictEqual(storeHosts);
+  it("matches content scripts only to the six page hosts", () => {
+    expect([...getStorePageMatches()].sort()).toStrictEqual(storePageHosts);
+    expect([...getContentScriptMatches("store")].sort()).toStrictEqual(storePageHosts);
   });
 });
 
 describe("verify-store-bundle", () => {
-  const isolated = { world: "ISOLATED", matches: storeHosts, js: ["isolated.js"] };
-  const main = { world: "MAIN", matches: storeHosts, js: ["main.js"] };
+  const isolated = { world: "ISOLATED", matches: storePageHosts, js: ["isolated.js"] };
+  const main = { world: "MAIN", matches: storePageHosts, js: ["main.js"] };
   const manifest = {
     name: "Store",
     manifest_version: 3,
@@ -90,13 +103,13 @@ describe("verify-store-bundle", () => {
     const { status, stderr } = verify({
       ...manifest,
       optional_host_permissions: [],
-      content_scripts: [{ matches: storeHosts, js: isolated.js }, main],
-      web_accessible_resources: [{ resources: ["assets/*.png"], matches: storeHosts }],
+      content_scripts: [{ matches: storePageHosts, js: isolated.js }, main],
+      web_accessible_resources: [{ resources: ["assets/*.png"], matches: storePageHosts }],
     });
     expect(status, stderr).toBe(0);
   });
 
-  it.each(["http://*/*", "https://*/*", "*://*/*", "<all_urls>", "*://*.example.com/*"])("rejects host access to %s", (pattern) => {
+  it.each(["http://*/*", "https://*/*", "*://*/*", "<all_urls>", "*://*.example.com/*", "*://*.youtube.com/*"])("rejects host access to %s", (pattern) => {
     expect(verify({ ...manifest, host_permissions: [...storeHosts, pattern] }).status).toBe(1);
   });
 
@@ -110,10 +123,11 @@ describe("verify-store-bundle", () => {
     ["missing MAIN script", { content_scripts: [isolated] }],
     ["missing ISOLATED script", { content_scripts: [main] }],
     ["empty script matches", { content_scripts: [isolated, { ...main, matches: [] }] }],
+    ["CDN script matches", { content_scripts: [isolated, { ...main, matches: storeHosts }] }],
     ["wildcard script matches", { content_scripts: [{ ...isolated, matches: ["*://*/*"] }, main] }],
     ["missing excluded file", { content_scripts: [{ ...isolated, exclude: ["missing.js"] }, main] }],
-    ["missing resource", { web_accessible_resources: [{ resources: ["missing.png"], matches: storeHosts }] }],
-    ["unmatched resource pattern", { web_accessible_resources: [{ resources: ["assets/*.png"], matches: storeHosts }] }],
+    ["missing resource", { web_accessible_resources: [{ resources: ["missing.png"], matches: storePageHosts }] }],
+    ["unmatched resource pattern", { web_accessible_resources: [{ resources: ["assets/*.png"], matches: storePageHosts }] }],
   ] as const)("rejects %s", (_, overrides) => {
     expect(verify({ ...manifest, ...overrides }).status).toBe(1);
   });

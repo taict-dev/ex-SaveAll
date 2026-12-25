@@ -68,6 +68,19 @@ function isTabUpdate(message: unknown, tabId: number): boolean {
     && "type" in message && message.type === "STATE_UPDATED" && "tabId" in message && message.tabId === tabId;
 }
 
+function getStreamKind({ url, mimeType }: MediaVariant): "hls" | "dash" | undefined {
+  let pathname: string;
+  try {
+    pathname = new URL(url, document.baseURI).pathname.toLowerCase();
+  } catch {
+    pathname = "";
+  }
+  const mime = mimeType?.toLowerCase();
+  if (pathname.endsWith(".m3u8") || mime?.includes("mpegurl")) return "hls";
+  if (pathname.endsWith(".mpd") || mime?.includes("dash+xml")) return "dash";
+  return undefined;
+}
+
 function showDetails(node: HTMLElement, variant?: MediaVariant): void {
   const width = variant?.width;
   const height = variant?.height;
@@ -177,7 +190,7 @@ export function mountInspector(root: HTMLElement, mode: "popup" | "sidepanel"): 
   let batchPending = false;
   const counts = new Map<Filter, HTMLElement>();
   const toolbar = element("header", "toolbar");
-  const refresh = button("Refresh", () => void loadActiveTab());
+  const refresh = button("Refresh", () => void loadActiveTab(true));
   const clear = button("Clear", control => {
     if (tabId !== undefined) void run(control, { type: "CLEAR_TAB_MEDIA", tabId });
   });
@@ -293,7 +306,10 @@ export function mountInspector(root: HTMLElement, mode: "popup" | "sidepanel"): 
       });
       visibleChecks.set(item.id, check);
       return mediaRow(item, selected, check, (control, variant) => {
-        void run(control, { type: "START_DOWNLOAD", tabId: id, mediaId: item.id, variantId: variant.id });
+        const streamKind = getStreamKind(variant);
+        void run(control, streamKind
+          ? { type: "DOWNLOAD_STREAM", tabId: id, url: variant.url, streamKind, filename: item.title + ".mp4" }
+          : { type: "START_DOWNLOAD", tabId: id, mediaId: item.id, variantId: variant.id });
       });
     }));
     updateBatch();
@@ -382,7 +398,7 @@ export function mountInspector(root: HTMLElement, mode: "popup" | "sidepanel"): 
     }
   }
 
-  async function loadActiveTab(): Promise<void> {
+  async function loadActiveTab(rescan = false): Promise<void> {
     const revision = ++queryId;
     notice.hidden = true;
     try {
@@ -400,6 +416,10 @@ export function mountInspector(root: HTMLElement, mode: "popup" | "sidepanel"): 
       }
       if (tabId === undefined) throw new Error("No active tab available.");
       if (!renderedItems) media.replaceChildren(element("p", "empty", "Loading media…"));
+      if (rescan) {
+        await chrome.tabs.sendMessage(tabId, { type: "RESCAN_TAB" } satisfies RuntimeRequest).catch(() => {});
+        if (revision !== queryId) return;
+      }
       await loadState(tabId);
     } catch (error) {
       if (revision === queryId) showError(error, "state");
@@ -412,5 +432,5 @@ export function mountInspector(root: HTMLElement, mode: "popup" | "sidepanel"): 
   chrome.tabs.onActivated.addListener((active) => {
     if (windowId === undefined || active.windowId === windowId) void loadActiveTab();
   });
-  void loadActiveTab();
+  void loadActiveTab(mode === "popup" && !items.length);
 }

@@ -96,6 +96,7 @@ export type OffscreenRequest =
 
 export type RuntimeRequest =
   | { type: 'MEDIA_DISCOVERED'; documentUrl: string; candidates: RawMediaCandidate[] }
+  | { type: 'RESCAN_TAB' }
   | { type: 'GET_TAB_STATE'; tabId: number }
   | { type: 'CLEAR_TAB_MEDIA'; tabId: number }
   | { type: 'START_DOWNLOAD'; tabId: number; mediaId: string; variantId: string; filename?: string; referrer?: string }

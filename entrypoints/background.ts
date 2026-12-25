@@ -1,6 +1,6 @@
 import { defineBackground } from "wxt/utils/define-background";
 import { getRegisteredAdapters } from "../src/adapters/registry";
-import { getContentScriptMatches } from "../src/config/build-target";
+import { getStoreHostPermissions } from "../src/config/build-target";
 import { DownloadManager } from "../src/core/download-manager";
 import { rewriteToMaxRes } from "../src/core/max-res-rewriter";
 import { classifyMediaKind, mergeCandidatesIntoState, parseContentLength, sanitizeFilename } from "../src/core/media-resolver";
@@ -62,8 +62,8 @@ function reportBlobError(error: unknown): void {
 
 function batchVariant(item: MediaItem, first: MediaVariant): MediaVariant {
   if (item.kind !== "image" || item.variants.length < 2) return first;
-  const candidate: unknown = rewriteToMaxRes(first.url);
-  return item.variants.find((variant) => variant.url === candidate) ?? first;
+  const { url: maxResUrl } = rewriteToMaxRes(first.url);
+  return item.variants.find((variant) => variant.url === maxResUrl) ?? first;
 }
 
 function emptyState(tabId: number, documentUrl = ""): TabMediaState {
@@ -185,14 +185,16 @@ export default defineBackground(() => {
 
   function resetDocument(tabId: number, url: string, documentId?: string): void {
     const current = activeDocumentId.get(tabId);
-    if (documentId) {
-      activeDocumentId.set(tabId, documentId);
-      previousDocumentId.delete(tabId);
-    } else if (current) {
-      previousDocumentId.set(tabId, current);
-      activeDocumentId.delete(tabId);
-    }
+    if (current && current !== documentId) previousDocumentId.set(tabId, current);
+    if (documentId) activeDocumentId.set(tabId, documentId);
+    else activeDocumentId.delete(tabId);
     updateTab(tabId, emptyState(tabId, url));
+  }
+
+  function updateDocumentUrl(tabId: number, documentUrl: string): void {
+    const current = tabs.get(tabId);
+    if (current?.documentUrl === documentUrl) return;
+    updateTab(tabId, current ? { ...current, documentUrl } : emptyState(tabId, documentUrl));
   }
 
   function acceptDocument(tabId: number, documentId?: string): boolean {
@@ -206,11 +208,8 @@ export default defineBackground(() => {
   }
 
   function mergeMedia(tabId: number, candidates: RawMediaCandidate[], documentUrl?: string): void {
-    pendingMainFrame.delete(tabId);
-    const current = tabs.get(tabId);
-    const state = current && (documentUrl === undefined || current.documentUrl === documentUrl)
-      ? current
-      : emptyState(tabId, documentUrl);
+    const current = tabs.get(tabId) ?? emptyState(tabId);
+    const state = documentUrl === undefined ? current : { ...current, documentUrl };
     updateTab(tabId, mergeCandidatesIntoState(state, candidates, adapters));
   }
 
@@ -228,15 +227,17 @@ export default defineBackground(() => {
     const variant = item?.variants.find((entry) => entry.id === variantId);
     if (!item || !variant) throw new Error("The selected media is no longer available.");
 
+    const maxRes = item.kind === "image" ? rewriteToMaxRes(variant.url) : undefined;
+    const url = maxRes?.rewritten ? maxRes.url : variant.url;
     const referrer = request.referrer ?? variant.referrer;
     return jobResponse(await manager.startDownload({
       tabId,
       mediaId,
       variantId,
-      url: variant.url,
-      filename: request.filename ?? downloadFilename(item, variant),
+      url,
+      filename: request.filename ?? downloadFilename(item, { ...variant, url }),
       ...(referrer && { referrer }),
-      ...(variant.sizeBytes !== undefined && { totalBytes: variant.sizeBytes }),
+      ...(url === variant.url && variant.sizeBytes !== undefined && { totalBytes: variant.sizeBytes }),
     }));
   }
 
@@ -305,11 +306,13 @@ export default defineBackground(() => {
     if (changeInfo.url === undefined && !changeInfo.status) return;
     void tabsReady.then(() => {
       if (changeInfo.status === "complete") pendingMainFrame.delete(tabId);
-      const url = tabs.get(tabId)?.documentUrl ?? "";
-      if (changeInfo.status === "loading" || (changeInfo.url !== undefined && changeInfo.url !== url)) {
+      if (changeInfo.status === "loading") {
+        const url = tabs.get(tabId)?.documentUrl ?? "";
         // Main-frame headers can arrive before the matching loading event.
-        const hasNewDocument = pendingMainFrame.delete(tabId) && (changeInfo.url ?? url) === url;
-        resetDocument(tabId, changeInfo.url ?? url, hasNewDocument ? activeDocumentId.get(tabId) : undefined);
+        if (pendingMainFrame.delete(tabId) && (changeInfo.url ?? url) === url) return;
+        resetDocument(tabId, changeInfo.url ?? url);
+      } else if (changeInfo.url !== undefined) {
+        updateDocumentUrl(tabId, changeInfo.url);
       }
     });
   });
@@ -328,10 +331,12 @@ export default defineBackground(() => {
       if (tabId < 0 || statusCode >= 400) return undefined;
       void tabsReady.then(() => {
         if (type === "main_frame") {
-          if (documentId !== activeDocumentId.get(tabId) || url !== tabs.get(tabId)?.documentUrl) {
+          if (documentId && documentId !== activeDocumentId.get(tabId)) {
             resetDocument(tabId, url, documentId);
+            pendingMainFrame.add(tabId);
+          } else {
+            updateDocumentUrl(tabId, url);
           }
-          if (documentId) pendingMainFrame.add(tabId);
         }
 
         const contentType = responseHeaders?.find((entry) => entry.name.toLowerCase() === "content-type")?.value;
@@ -349,7 +354,7 @@ export default defineBackground(() => {
       });
       return undefined;
     },
-    { urls: getContentScriptMatches(__BUILD_TARGET__) },
+    { urls: __BUILD_TARGET__ === "store" ? getStoreHostPermissions() : ["http://*/*", "https://*/*"] },
     ["responseHeaders"],
   );
 
@@ -375,7 +380,9 @@ export default defineBackground(() => {
         const tabId = sender.tab?.id;
         if (tabId === undefined || tabId < 0) return false;
         return respond(tabsReady.then(() => {
-          if (acceptDocument(tabId, sender.documentId)) mergeMedia(tabId, request.candidates, request.documentUrl);
+          const missingIdOnEmptyTab = !sender.documentId && !tabs.get(tabId)?.items.length;
+          if (!missingIdOnEmptyTab && !acceptDocument(tabId, sender.documentId)) return { ok: false };
+          mergeMedia(tabId, request.candidates, request.documentUrl);
           return { ok: true };
         }));
       }

@@ -65,7 +65,7 @@ export default defineContentScript({
   world: "ISOLATED",
   runAt: "document_start",
   main() {
-    const seen = new Set<string>();
+    let seen = new Set<string>();
     const pending = new Map<string, RawMediaCandidate>();
     const roots = new Set<Element>();
     let timer: number | undefined;
@@ -89,24 +89,30 @@ export default defineContentScript({
     }
 
     async function flush() {
+      window.clearTimeout(timer);
       for (const root of roots) {
         if (root.matches(selector)) inspect(root);
         root.querySelectorAll(selector).forEach(inspect);
       }
       roots.clear();
       timer = undefined;
-      if (!pending.size) return;
+      if (!pending.size) return true;
+      const batchSeen = seen;
+      const keys = Array.from(pending.keys());
       const request: RuntimeRequest = {
         type: "MEDIA_DISCOVERED",
         documentUrl: location.href,
         candidates: Array.from(pending.values()),
       };
-      for (const key of pending.keys()) seen.add(key);
       pending.clear();
       try {
-        await chrome.runtime.sendMessage(request);
+        const response = await chrome.runtime.sendMessage(request);
+        if (!response?.ok) return false;
+        for (const key of keys) batchSeen.add(key);
+        return true;
       } catch {
         // The extension may have reloaded while the page stayed open.
+        return false;
       }
     }
 
@@ -158,20 +164,31 @@ export default defineContentScript({
       });
     }
 
-    const initialRoot = document.documentElement;
-    if (initialRoot) observeRoot(initialRoot);
+    let observedRoot: Element | undefined;
 
     function scanDocument() {
       const root = document.documentElement;
       if (!root) return;
-      if (root !== initialRoot) observeRoot(root);
+      if (root !== observedRoot) {
+        observeRoot(root);
+        observedRoot = root;
+      }
       root.querySelectorAll(selector).forEach(inspect);
     }
 
+    chrome.runtime.onMessage.addListener((request: { type?: string }, _sender, sendResponse) => {
+      if (request?.type !== "RESCAN_TAB") return false;
+      seen = new Set();
+      roots.clear();
+      pending.clear();
+      scanDocument();
+      void flush().then(ok => sendResponse({ ok }));
+      return true;
+    });
+
+    scanDocument();
     if (document.readyState === "loading") {
       document.addEventListener("DOMContentLoaded", scanDocument, { once: true });
-    } else {
-      scanDocument();
     }
   },
 });

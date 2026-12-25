@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, posix } from 'node:path';
 
 const directory = process.argv[2] ?? '.output/store-mv3';
-const ALLOWED_STORE_HOSTS = new Set([
+const ALLOWED_STORE_PAGE_HOSTS = new Set([
   '*://*.tiktok.com/*',
   '*://*.instagram.com/*',
   '*://*.facebook.com/*',
@@ -10,19 +10,29 @@ const ALLOWED_STORE_HOSTS = new Set([
   '*://*.twitter.com/*',
   '*://*.pinterest.com/*',
 ]);
+const ALLOWED_STORE_HOSTS = new Set([
+  ...ALLOWED_STORE_PAGE_HOSTS,
+  '*://*.fbcdn.net/*',
+  '*://*.cdninstagram.com/*',
+  '*://*.twimg.com/*',
+  '*://*.pinimg.com/*',
+  '*://*.tiktokcdn.com/*',
+  '*://*.tiktokcdn-us.com/*',
+  '*://*.byteoversea.com/*',
+]);
 const forbidden = /youtube|youtu\.be|googlevideo|ytimg/i;
 const textFile = /\.(?:[cm]?[jt]sx?|json|html?|css|txt|map|svg|xml)$/i;
 const apiPermission = /^(?:[a-zA-Z]\w*|downloads\.(?:open|ui)|identity\.email|system\.(?:cpu|display|memory|storage))$/;
 const bundleFiles = new Set();
 const errors = [];
 
-function checkPatterns(field, patterns, allowApi = false) {
+function checkPatterns(field, patterns, allowedHosts, allowApi = false) {
   if (!Array.isArray(patterns) || (!allowApi && !patterns.length)) {
     errors.push(`manifest.json ${field}: expected ${allowApi ? 'an array' : 'a non-empty array of store hosts'}`);
     return;
   }
   for (const [index, value] of patterns.entries()) {
-    if (ALLOWED_STORE_HOSTS.has(value)) continue;
+    if (allowedHosts.has(value)) continue;
     if (allowApi && typeof value === 'string' && apiPermission.test(value) && !forbidden.test(value)) continue;
     errors.push(`manifest.json ${field}[${index}]: ${value}`);
   }
@@ -55,13 +65,13 @@ function checkManifest() {
   const manifest = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8'));
   if (typeof manifest.name !== 'string' || !manifest.name.trim()) errors.push('manifest.json name must be non-empty');
   if (manifest.manifest_version !== 3) errors.push('manifest.json manifest_version must be 3');
-  checkPatterns('host_permissions', manifest.host_permissions);
+  checkPatterns('host_permissions', manifest.host_permissions, ALLOWED_STORE_HOSTS);
   const { optional_host_permissions = [] } = manifest;
   if (!Array.isArray(optional_host_permissions) || optional_host_permissions.length) {
     errors.push('manifest.json optional_host_permissions must be absent or empty');
   }
   for (const field of ['permissions', 'optional_permissions']) {
-    if (manifest[field] !== undefined) checkPatterns(field, manifest[field], true);
+    if (manifest[field] !== undefined) checkPatterns(field, manifest[field], ALLOWED_STORE_PAGE_HOSTS, true);
   }
 
   checkFile('side_panel.default_path', manifest.side_panel?.default_path);
@@ -69,7 +79,7 @@ function checkManifest() {
   const worlds = new Set();
   for (const [index, script] of (manifest.content_scripts ?? []).entries()) {
     const field = `content_scripts[${index}]`;
-    checkPatterns(`${field}.matches`, script.matches);
+    checkPatterns(`${field}.matches`, script.matches, ALLOWED_STORE_PAGE_HOSTS);
     for (const value of script.exclude_matches ?? []) {
       if (value.includes('<all_urls>') || forbidden.test(value)) errors.push(`${field}.exclude_matches: ${value}`);
     }
