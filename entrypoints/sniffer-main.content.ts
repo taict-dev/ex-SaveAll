@@ -1,3 +1,4 @@
+import { installFullPlayer } from "#full-adapters";
 import { isTikTokHost } from "../src/core/tiktok-extractor";
 import { cacheTikTokResponse, resolveTikTokPick } from "../src/adapters/tiktok-main";
 import { isInstagramHost } from "../src/core/ig-extractor";
@@ -326,6 +327,7 @@ export default defineContentScript({
   main() {
     if (Reflect.has(window, installed)) return;
     if (!Reflect.defineProperty(window, installed, { value: true })) return;
+    if (__BUILD_TARGET__ === "full") observe(installFullPlayer);
     if (isTikTokHost(location.hostname)) window.addEventListener("saveall-tiktok-pick", event => observe(() => resolveTikTokPick(event)), true);
     observe(hookFetch);
     observe(hookXhr);

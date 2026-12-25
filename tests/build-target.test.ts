@@ -148,6 +148,9 @@ describe("verify-store-bundle", () => {
 
   it.each([
     ["youtube-logo.png", ""],
+    ["main.js", "window.ytInitialPlayerResponse"],
+    ["content.js", "saveall-player-request"],
+    ["content.js", "signatureCipher"],
     ["asset.bin", Buffer.from("\x00YouTube")],
     ["main.js", "console.log(process.env.BUILD_TARGET)"],
   ] as const)("rejects forbidden names or bytes in %s", (file, data) => {

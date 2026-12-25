@@ -1,3 +1,4 @@
+import { pickFullPlayer } from '#full-adapters';
 import { isTikTokHost, type TikTokMedia } from '../src/core/tiktok-extractor';
 import { instagramTarget, requestInstagram } from '../src/core/ig-picker';
 import { isInstagramHost } from '../src/core/ig-extractor';
@@ -601,6 +602,14 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
     if (!item.url) placeholders.push(row);
     container.append(row);
     return true;
+  }
+  if (__BUILD_TARGET__ === 'full') {
+    const result = pickFullPlayer(target);
+    if (result) {
+      for (const item of result.items) add(item);
+      if (result.hint) list.append(node('p', 'hint', result.hint));
+      return entries;
+    }
   }
   if (instagramTarget(target) && (target instanceof HTMLVideoElement || target instanceof HTMLImageElement)) {
     const fallback = mediaOn(target).next().value;
