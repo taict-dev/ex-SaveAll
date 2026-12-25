@@ -1,0 +1,26 @@
+name: Stale PRs
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  pull-requests: write
+  issues: write
+
+jobs:
+  stale:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/stale@v9
+        with:
+          only-pr-labels: 'status: needs info'
+          exempt-pr-labels: "gate: skip"
+          days-before-issue-stale: -1
+          days-before-issue-close: -1
+          days-before-pr-stale: 10
+          days-before-pr-close: 4
+          stale-pr-label: stale
+          stale-pr-message: 'This PR has been inactive for 10 days. Please address the items in the PR Gate comment within 4 days to keep it open.'
+          close-pr-message: 'Closed after 14 days of inactivity. You can reopen this PR once you address the items in the PR Gate comment.'
