@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { extractFacebookMediaFromText, isFacebookHost } from '../src/core/fb-extractor'
+import { extractFacebookMediaFromText, hasFacebookMediaMarker, isFacebookHost } from '../src/core/fb-extractor'
 
 describe('isFacebookHost', () => {
   it.each([
@@ -16,6 +16,16 @@ describe('isFacebookHost', () => {
     ['invalid URL', false],
   ] as const)('checks the hostname of %s', (url, expected) => {
     expect(isFacebookHost(url)).toBe(expected)
+  })
+})
+
+describe('hasFacebookMediaMarker', () => {
+  it.each(['playable_url_dash', 'browser_native_hd_url', 'hd_src', 'sd_src', 'dash_manifest_xml_string', 'progressive_url'])('recognizes %s in a payload', field => {
+    expect(hasFacebookMediaMarker(`{"${field}":null}`)).toBe(true)
+  })
+
+  it('ignores unrelated URLs and raw manifests', () => {
+    expect(hasFacebookMediaMarker('{"url":"https://cdn.test/clip.mp4"}<MPD></MPD>')).toBe(false)
   })
 })
 
@@ -36,17 +46,43 @@ describe('extractFacebookMediaFromText', () => {
     ])
   })
 
-  it('decodes a JSON manifest, inherits track attributes and ranks video by height', () => {
+  it('keeps progressive quality local to each video and defaults to SD', () => {
+    const text = JSON.stringify([
+      { quality: 'SD', progressive_url: 'https://cdn.test/sd.mp4' },
+      { progressive_url: 'https://cdn.test/hd.mp4', quality: 'HD' },
+      { progressive_url: 'https://cdn.test/default.mp4' },
+    ])
+    expect(extractFacebookMediaFromText(text)).toEqual([
+      { url: 'https://cdn.test/hd.mp4', kind: 'video', quality: 'HD', label: 'MP4', mimeType: 'video/mp4' },
+      { url: 'https://cdn.test/sd.mp4', kind: 'video', quality: 'SD', label: 'MP4', mimeType: 'video/mp4' },
+      { url: 'https://cdn.test/default.mp4', kind: 'video', quality: 'SD', label: 'MP4', mimeType: 'video/mp4' },
+    ])
+  })
+
+  it.each(['1080', '720'])('recognizes a %s resolution before a progressive URL', resolution => {
+    const text = JSON.stringify({ resolution, progressive_url: 'https://cdn.test/clip.mp4' })
+    expect(extractFacebookMediaFromText(text)).toMatchObject([{ quality: 'HD', label: 'MP4' }])
+  })
+
+  it('extracts direct HTTP and HTTPS DASH URLs and rejects other schemes', () => {
+    const text = String.raw`[{"playable_url_dash":"https:\/\/cdn.test\/clip.mpd?a=1\u0026b=2"},{"playable_url_dash":"http://cdn.test/live.mpd"},{"playable_url_dash":"ftp://cdn.test/bad.mpd"}]`
+    expect(extractFacebookMediaFromText(text)).toEqual([
+      { url: 'https://cdn.test/clip.mpd?a=1&b=2', kind: 'video', quality: 'DASH', label: 'DASH', mimeType: 'application/dash+xml' },
+      { url: 'http://cdn.test/live.mpd', kind: 'video', quality: 'DASH', label: 'DASH', mimeType: 'application/dash+xml' },
+    ])
+  })
+
+  it.each(['dash_manifest', 'dash_manifest_xml_string', 'playable_url_dash'])('decodes escaped %s, inherits track attributes and ranks video by height', field => {
     const xml = `<MPD><Period>
       <AdaptationSet width="1280" height="720" mimeType="video/mp4">
-        <Representation><BaseURL>https://cdn.test/sd?a=1&amp;b=&#x32;&#38;c=3</BaseURL></Representation>
+        <Representation><BaseURL>\r\n\thttps://cdn.test/sd?a=1&amp;b=&#x32;&#38;c=3</BaseURL></Representation>
         <Representation width='1920' height='1080'><BaseURL>https://cdn.test/hd</BaseURL></Representation>
       </AdaptationSet>
       <AdaptationSet mimeType="audio/mp4">
         <Representation><BaseURL>https://cdn.test/audio?q=&quot;&lt;x&gt;&#39;</BaseURL></Representation>
       </AdaptationSet>
     </Period></MPD>`
-    const text = JSON.stringify({ dash_manifest: xml }).replaceAll('<', '\\u003C').replaceAll('>', '\\u003E')
+    const text = JSON.stringify({ [field]: xml }).replaceAll('<', '\\u003C').replaceAll('>', '\\u003E')
     expect(extractFacebookMediaFromText(text)).toEqual([
       { url: 'https://cdn.test/hd', kind: 'video', quality: 'DASH', label: '1080p', mimeType: 'video/mp4', width: 1920, height: 1080 },
       { url: 'https://cdn.test/sd?a=1&b=2&c=3', kind: 'video', quality: 'DASH', label: '720p', mimeType: 'video/mp4', width: 1280, height: 720 },

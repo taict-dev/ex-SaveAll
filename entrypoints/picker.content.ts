@@ -1,5 +1,5 @@
 import { defineContentScript } from 'wxt/utils/define-content-script';
-import { extractFacebookMediaFromText, isFacebookHost } from '../src/core/fb-extractor';
+import { extractFacebookMediaFromText, hasFacebookMediaMarker, isFacebookHost } from '../src/core/fb-extractor';
 import { rewriteToMaxRes } from '../src/core/max-res-rewriter';
 import { buildCanonicalMediaKey, classifyMediaKind, deriveVariantLabel, sanitizeFilename, stripByteRangeParams } from '../src/core/media-resolver';
 import type { MediaKind, RuntimeRequest } from '../src/core/types';
@@ -322,7 +322,7 @@ function scanFacebookPageScripts(): PickedMedia[] {
   const streams: PickedMedia[] = [];
   for (const script of document.querySelectorAll('script')) {
     const text = script.textContent;
-    if (!text || text.length > 5_000_000 || !/playable_url|browser_native_|hd_src|sd_src|dash_manifest/.test(text)) continue;
+    if (!text || text.length > 5_000_000 || !hasFacebookMediaMarker(text)) continue;
     for (const entry of extractFacebookMediaFromText(text)) {
       streams.push({
         url: entry.url,
@@ -392,14 +392,21 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
     hint.setAttribute('role', 'status');
     list.append(hint);
     for (const stream of extracted) add(stream);
-    void capturedVideos(tabId).then(streams => {
+    async function loadStreams(canRetry: boolean) {
       if (!list.isConnected) return;
+      const streams = await capturedVideos(tabId);
+      if (!list.isConnected) return;
+      if (canRetry && !extracted.length && !streams.length) {
+        window.setTimeout(() => void loadStreams(false), 1500);
+        return;
+      }
       for (const stream of streams) add(stream);
       if (extracted.length) return;
       hint.textContent = streams.length
         ? 'Captured video/audio streams from this tab'
         : 'Detected blob/stream video — check detected streams in the Popup or Side Panel.';
-    });
+    }
+    void loadStreams(true);
   }
   return entries;
 }

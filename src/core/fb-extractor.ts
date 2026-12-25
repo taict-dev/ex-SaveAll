@@ -21,7 +21,7 @@ const mp4Quality: Record<string, 'HD' | 'SD' | undefined> = {
 
 const priority = { HD: 0, SD: 1, DASH: 2 };
 const mediaFields = new RegExp(
-  String.raw`"(${Object.keys(mp4Quality).join('|')}|dash_manifest)"\s*:\s*("(?:[^"\\]|\\.)*")|<MPD\b[\s\S]*?<\/MPD\s*>`,
+  String.raw`"(${Object.keys(mp4Quality).join('|')}|dash_manifest(?:_xml_string)?|playable_url_dash|progressive_url)"\s*:\s*("(?:[^"\\]|\\.)*")|<MPD\b[\s\S]*?<\/MPD\s*>`,
   'g'
 );
 
@@ -37,6 +37,18 @@ function httpHostname(url: string): string {
 export function isFacebookHost(rawUrl: string): boolean {
   const host = httpHostname(rawUrl);
   return ['facebook.com', 'fb.com', 'fb.watch'].some(domain => host === domain || host.endsWith('.' + domain));
+}
+
+export function hasFacebookMediaMarker(text: string): boolean {
+  return /playable_url|browser_native_|hd_src|sd_src|dash_manifest|progressive_url/.test(text);
+}
+
+function progressiveQuality(text: string, start: number, length: number): 'HD' | 'SD' {
+  const radius = 256;
+  const end = start + length;
+  const before = text.slice(Math.max(0, start - radius), start).split(/[{}]/).pop();
+  const after = text.slice(end, end + radius).split(/[{}]/, 1)[0];
+  return /"quality"\s*:\s*"HD"|(?:^|\D)(?:1080|720)(?!\d)/i.test(`${before} ${after}`) ? 'HD' : 'SD';
 }
 
 function decodeField(quoted: string): string | undefined {
@@ -112,7 +124,7 @@ function compareMedia(a: FacebookExtractedMedia, b: FacebookExtractedMedia): num
 }
 
 export function extractFacebookMediaFromText(text: string): FacebookExtractedMedia[] {
-  if (!/playable_url|browser_native_|hd_src|sd_src|dash_manifest/.test(text)) return [];
+  if (!hasFacebookMediaMarker(text)) return [];
 
   const media = new Map<string, FacebookExtractedMedia>();
   function add(item: FacebookExtractedMedia): void {
@@ -122,12 +134,17 @@ export function extractFacebookMediaFromText(text: string): FacebookExtractedMed
     if (!previous || compareMedia(item, previous) < 0) media.set(key, item);
   }
 
-  for (const [match, field, quoted] of text.matchAll(mediaFields)) {
+  for (const entry of text.matchAll(mediaFields)) {
+    const [match, field, quoted] = entry;
     const value = field ? decodeField(quoted) : match;
     if (!value) continue;
-    const quality = mp4Quality[field];
+    const progressive = field === 'progressive_url';
+    const quality = progressive ? progressiveQuality(text, entry.index, match.length) : mp4Quality[field];
     if (quality) {
-      add({ url: value, kind: 'video', quality, label: `${quality} MP4`, mimeType: 'video/mp4' });
+      const label = progressive ? 'MP4' : `${quality} MP4`;
+      add({ url: value, kind: 'video', quality, label, mimeType: 'video/mp4' });
+    } else if (field === 'playable_url_dash' && !/^\s*<|<MPD\b/.test(value)) {
+      add({ url: value, kind: 'video', quality: 'DASH', label: 'DASH', mimeType: 'application/dash+xml' });
     } else {
       for (const track of dashMedia(value)) add(track);
     }

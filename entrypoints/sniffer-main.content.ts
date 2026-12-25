@@ -1,5 +1,5 @@
 import { defineContentScript } from "wxt/utils/define-content-script";
-import { extractFacebookMediaFromText, isFacebookHost } from "../src/core/fb-extractor";
+import { extractFacebookMediaFromText, hasFacebookMediaMarker, isFacebookHost } from "../src/core/fb-extractor";
 import { classifyMediaKind, parseContentLength } from "../src/core/media-resolver";
 import type { MainHookMessage } from "../src/core/types";
 
@@ -43,7 +43,7 @@ function emitFacebookMedia(text: string) {
 function scanFacebookScripts() {
   for (const script of document.querySelectorAll("script")) {
     const text = script.textContent;
-    if (!text || text.length > maxFacebookTextLength || !/playable_url|browser_native_|hd_src|sd_src|dash_manifest/.test(text)) continue;
+    if (!text || text.length > maxFacebookTextLength || !hasFacebookMediaMarker(text)) continue;
     emitFacebookMedia(text);
   }
 }

@@ -72,6 +72,23 @@ function emptyState(tabId: number, documentUrl = ""): TabMediaState {
   return { tabId, documentUrl, items: [] };
 }
 
+function isStreamKind(kind: MediaKind): boolean {
+  return kind === "video" || kind === "audio";
+}
+
+function capTabItems(items: MediaItem[], limit: number): MediaItem[] {
+  if (items.length <= limit) return items;
+  const streams = items.filter((item) => isStreamKind(item.kind));
+  if (streams.length >= limit) return streams.slice(streams.length - limit);
+
+  let excess = items.length - limit;
+  return items.filter((item) => {
+    if (excess === 0 || isStreamKind(item.kind)) return true;
+    excess--;
+    return false;
+  });
+}
+
 function notifyViews(tabId: number): void {
   const request: RuntimeRequest = { type: "STATE_UPDATED", tabId };
   void chrome.runtime.sendMessage(request).catch(() => {});
@@ -88,7 +105,7 @@ function downloadFilename(item: MediaItem, variant: MediaVariant): string {
 }
 
 function mediaSourceUrl(url: string, kind: MediaKind) {
-  return kind === "video" || kind === "audio" ? stripByteRangeParams(url) : url;
+  return isStreamKind(kind) ? stripByteRangeParams(url) : url;
 }
 
 async function fetchProbe(url: string, init: RequestInit) {
@@ -197,7 +214,7 @@ export default defineBackground(() => {
       if (!Array.isArray(entry)) continue;
       const [tabId, state] = entry as [number, SavedTab];
       if (!Number.isInteger(tabId) || state?.tabId !== tabId || !Array.isArray(state.items)) continue;
-      tabs.set(tabId, { tabId, documentUrl: state.documentUrl, items: state.items.slice(-maxTabItems) });
+      tabs.set(tabId, { tabId, documentUrl: state.documentUrl, items: capTabItems(state.items, maxTabItems) });
       if (state.documentId) activeDocumentId.set(tabId, state.documentId);
       if (state.previousDocumentId) previousDocumentId.set(tabId, state.previousDocumentId);
     }
@@ -224,7 +241,7 @@ export default defineBackground(() => {
   }
 
   function updateTab(tabId: number, state: TabMediaState): void {
-    tabs.set(tabId, state.items.length > maxTabItems ? { ...state, items: state.items.slice(-maxTabItems) } : state);
+    tabs.set(tabId, { ...state, items: capTabItems(state.items, maxTabItems) });
     scheduleSave();
     notifyViews(tabId);
   }
@@ -433,7 +450,11 @@ export default defineBackground(() => {
         const mimeType = contentType?.split(";", 1)[0]?.trim().toLowerCase();
         const kind = classifyMediaKind(url, mimeType);
         if (kind === null) return;
-        if (type !== "main_frame" && !acceptDocument(tabId, documentId)) return;
+        if (type !== "main_frame") {
+          if (isStreamKind(kind)) {
+            if (documentId && documentId === previousDocumentId.get(tabId)) return;
+          } else if (!acceptDocument(tabId, documentId)) return;
+        }
         const mediaUrl = mediaSourceUrl(url, kind);
         const candidate: RawMediaCandidate = {
           url: mediaUrl,
