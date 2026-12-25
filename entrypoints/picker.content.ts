@@ -784,7 +784,9 @@ export default defineContentScript({
 
     function resolvePickTarget(x: number, y: number, fallback?: Element): Element | undefined {
       const layers = layersAt(x, y, fallback);
-      const story = isFacebookHost(location.href) && location.pathname.startsWith('/stories/');
+      // Floating Messenger chat tabs open over /stories/ should use normal pick rules so chat photos are selectable.
+      const inChatOverlay = layers.some(el => el.closest('[role="dialog"], [data-pagelet*="ChatTab"]'));
+      const story = !inChatOverlay && isFacebookHost(location.href) && location.pathname.startsWith('/stories/');
       const hasMediaInside = (element: Element) => {
         if (story) return storyAreaAt(element, x, y) > 0;
         if (element instanceof HTMLVideoElement) return true;
