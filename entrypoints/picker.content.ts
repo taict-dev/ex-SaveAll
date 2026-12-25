@@ -4,6 +4,8 @@ import { instagramTarget, requestInstagram } from '../src/core/ig-picker';
 import { isInstagramHost } from '../src/core/ig-extractor';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { extractFacebookVideoId, extractPosterToken, isFacebookHost, type FacebookExtractedMedia } from '../src/core/fb-extractor';
+import { isXHost } from '../src/core/x-extractor';
+import { tweetTitle, xStreams } from '../src/core/x-picker';
 import { rewriteToMaxRes } from '../src/core/max-res-rewriter';
 import { buildCanonicalMediaKey, classifyMediaKind, deriveVariantLabel, sanitizeFilename, stripByteRangeParams } from '../src/core/media-resolver';
 import type { MediaKind, RuntimeRequest } from '../src/core/types';
@@ -19,6 +21,7 @@ type PickedMedia = {
   duration?: number;
   sizeBytes?: number;
   qualityRank?: number;
+  orderByBitrate?: boolean;
 };
 
 type ZipRequest = Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD_ZIP' }>;
@@ -26,6 +29,7 @@ type MuxRequest = Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD_MUX' }>;
 type DownloadRequest = ZipRequest | MuxRequest | Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD' }>;
 
 const minPickSize = 80;
+const onX = isXHost(location.hostname);
 
 function formatSize(bytes?: number): string {
   if (bytes === undefined || !Number.isSafeInteger(bytes) || bytes < 0) return '';
@@ -106,7 +110,7 @@ function* mediaOn(element: Element, minSize = 0): Generator<PickedMedia, void> {
     const rect = element.getBoundingClientRect();
     if (rect.width >= minSize && rect.height >= minSize) {
       const url = bestImage(element);
-      if (url) yield photo(url, element.alt, deriveVariantLabel(dimensions(element)));
+      if (url) yield photo(url, (onX && tweetTitle(element)) || element.alt, deriveVariantLabel(dimensions(element)));
     }
   } else if (element instanceof HTMLVideoElement) {
     const poster = httpUrl(element.getAttribute('poster'));
@@ -119,6 +123,10 @@ function* mediaOn(element: Element, minSize = 0): Generator<PickedMedia, void> {
       duration,
       resolution: deriveVariantLabel(dimensions(element)),
     };
+    if (onX) {
+      yield video;
+      return;
+    }
     const src = element.getAttribute('src')?.trim() ? element.src : undefined;
     const active = element.currentSrc || src;
     const blob = active?.startsWith('blob:');
@@ -137,7 +145,7 @@ function* mediaOn(element: Element, minSize = 0): Generator<PickedMedia, void> {
   for (const url of backgrounds(element)) {
     const rect = element.getBoundingClientRect();
     if (rect.width < minSize || rect.height < minSize) break;
-    yield photo(url, 'image', deriveVariantLabel(dimensions(element)));
+    yield photo(url, (onX && tweetTitle(element)) || 'image', deriveVariantLabel(dimensions(element)));
   }
 }
 
@@ -302,6 +310,7 @@ function sortStreams(list: HTMLElement) {
   const rows = Array.from(list.querySelectorAll<HTMLElement>(':scope > .item'));
   rows.sort(({ dataset: a }, { dataset: b }) => {
     if (a.kind !== b.kind) return a.kind === 'video' ? -1 : 1;
+    if (a.orderByBitrate && b.orderByBitrate) return Number(a.qualityRank) - Number(b.qualityRank);
     // Keep muxed Download (Video + Audio) (-1) and progressive MP4 (0,1) above DASH-only tracks (2).
     const aTier = Number(a.qualityRank) < 0 ? 0 : Number(a.qualityRank) <= 1 ? 1 : 2;
     const bTier = Number(b.qualityRank) < 0 ? 0 : Number(b.qualityRank) <= 1 ? 1 : 2;
@@ -353,6 +362,7 @@ function findVideoPreview(video: HTMLVideoElement): string | undefined {
 function mediaRow(item: PickedMedia, download: Download) {
   const row = node('div', 'item');
   row.dataset.kind = item.kind;
+  if (item.orderByBitrate) row.dataset.orderByBitrate = 'true';
   row.dataset.qualityRank = String(item.qualityRank ?? 2);
   row.dataset.sizeBytes = String(item.sizeBytes ?? -1);
   const label = mediaLabels[item.kind];
@@ -650,13 +660,13 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
   }
   if (placeholders.length) {
     const facebook = isFacebookHost(location.href);
-    const hint = node('p', 'hint', facebook ? 'Looking for this video…' : 'Looking for video/audio streams in this tab…');
+    const hint = node('p', 'hint', facebook || onX ? 'Looking for this video…' : 'Looking for video/audio streams in this tab…');
     const streamList = node('div', 'stream-list');
     hint.setAttribute('role', 'status');
     list.append(hint, streamList);
     async function loadStreams(canRetry: boolean) {
       if (!list.isConnected) return;
-      const streams = facebook ? await facebookStreams(target) : await capturedVideos(tabId, target);
+      const streams = facebook ? await facebookStreams(target) : onX ? await xStreams(target, findVideoPreview) : await capturedVideos(tabId, target);
       if (!list.isConnected) return;
       if (canRetry && !facebook && !streams.length) {
         window.setTimeout(() => void loadStreams(false), 1500);
@@ -668,7 +678,7 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
         for (const stream of streams) add(stream, streamList);
       }
       sortStreams(streamList);
-      if (facebook) {
+      if (facebook || onX) {
         hint.textContent = streams.length
           ? 'Matched this video (sorted largest / highest quality first)'
           : 'Could not isolate this exact video — check Popup or Side Panel.';
@@ -870,10 +880,14 @@ export default defineContentScript({
         if (element instanceof HTMLImageElement) return !mediaOn(element, minPickSize).next().done;
         return withinPickArea(element) && !mediaOn(element, minPickSize).next().done;
       };
+      if (onX) {
+        const video = layers.find(layer => layer instanceof HTMLVideoElement);
+        if (video) return video;
+      }
       const direct = layers.find(hasMediaInside);
       if (direct) return direct;
       for (const { container, media } of nearbyMedia(layers)) {
-        if (hasMediaInside(media)) return story || isTikTokHost(location.hostname) ? media : container;
+        if (hasMediaInside(media)) return story || isTikTokHost(location.hostname) || onX ? media : container;
       }
       if (story) {
         let closest: Element | undefined;
