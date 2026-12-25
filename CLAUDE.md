@@ -1,7 +1,7 @@
 ## Chạy nhanh
-- Cài: `<chưa scaffold — dự kiến npm install>`
-- Dev: `<chưa scaffold — dự kiến npm run dev>`
-- Test: `python3 -m unittest discover -s .github/scripts` (PR gate; test extension bổ sung sau khi scaffold)
+- Cài: `npm ci`
+- Dev: `npm run dev` (bản store) / `npm run dev:full` (bản full)
+- Test: `python3 -m unittest discover -s .github/scripts && npm test`
 
 ## Context cho agent
 - Ranh giới bất biến: GUARDRAILS.md

@@ -10,4 +10,14 @@ Chạy từ thư mục gốc của dự án.
 
 ## Tiện ích trình duyệt
 
-Các lệnh dev, build và test cho tiện ích sẽ được bổ sung sau khi dựng khung dự án (scaffold) ở Phase 1.
+Chạy từ thư mục gốc của dự án.
+
+- `npm ci` — cài đúng các phiên bản đã ghi trong `package-lock.json`, giống như trên CI.
+- `npm install` — cài các gói phụ thuộc và cập nhật `package-lock.json` nếu cần.
+- `npm run dev` — chạy bản `store` ở chế độ phát triển.
+- `npm run dev:full` — chạy bản `full` ở chế độ phát triển.
+- `npm run build:store` — biên dịch bản `store`.
+- `npm run build:full` — biên dịch bản `full`.
+- `npm run typecheck` — kiểm tra kiểu dữ liệu.
+- `npm test` — chạy bộ kiểm thử của tiện ích.
+- `npm run verify:store` — kiểm tra bản `store` sau khi biên dịch.

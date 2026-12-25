@@ -1,0 +1,22 @@
+{
+  "name": "downloadall",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "BUILD_TARGET=store wxt",
+    "dev:full": "BUILD_TARGET=full wxt",
+    "build:store": "BUILD_TARGET=store wxt build",
+    "build:full": "BUILD_TARGET=full wxt build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "verify:store": "node scripts/verify-store-bundle.mjs .output/store-mv3"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.3",
+    "vitest": "^5.1.2",
+    "wxt": "^0.21.5"
+  }
+}
