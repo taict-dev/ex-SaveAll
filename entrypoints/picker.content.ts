@@ -106,7 +106,7 @@ function* mediaOn(element: Element, minSize = 0): Generator<PickedMedia, void> {
     }
   } else if (element instanceof HTMLVideoElement) {
     const poster = httpUrl(element.getAttribute('poster'));
-    const preview = poster ?? captureVideoThumbnail(element);
+    const preview = findVideoPreview(element);
     const duration = Number.isFinite(element.duration) && element.duration > 0 ? element.duration : undefined;
     const video = {
       kind: 'video' as const,
@@ -326,6 +326,26 @@ function captureVideoThumbnail(video: HTMLVideoElement): string | undefined {
   }
 }
 
+function findVideoPreview(video: HTMLVideoElement): string | undefined {
+  const poster = httpUrl(video.getAttribute('poster'));
+  if (poster) return poster;
+  const videoRect = video.getBoundingClientRect();
+  const maxArea = videoRect.width > 0 && videoRect.height > 0 ? videoRect.width * videoRect.height * 3 : Infinity;
+  let container = video.parentElement;
+  for (let depth = 0; container && !pageRoot(container) && depth < 3; depth++) {
+    const rect = container.getBoundingClientRect();
+    if (rect.width * rect.height > maxArea) break;
+    const image = largestVisible(container.querySelectorAll('img'), minPickSize);
+    if (image) {
+      const url = bestImage(image);
+      if (url) return url;
+    }
+    for (const bg of backgrounds(container)) return bg;
+    container = container.parentElement;
+  }
+  return captureVideoThumbnail(video);
+}
+
 function mediaRow(item: PickedMedia, download: Download) {
   const row = node('div', 'item');
   row.dataset.kind = item.kind;
@@ -444,13 +464,7 @@ async function facebookStreams(target: Element): Promise<PickedMedia[]> {
   const hintVideoId = (href && extractFacebookVideoId(href)) || extractFacebookVideoId(location.href);
   const poster = video.getAttribute('poster');
   const hintPoster = extractPosterToken(poster ?? '');
-  let posterUrl = httpUrl(poster);
-  if (!posterUrl && video.parentElement) {
-    const image = largestVisible(video.parentElement.querySelectorAll('img'), minPickSize);
-    if (image) posterUrl = bestImage(image);
-  }
-  const framePreview = captureVideoThumbnail(video);
-  const preview = posterUrl ?? framePreview;
+  const preview = findVideoPreview(video);
   const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : undefined;
   const postTitle = extractFacebookPostTitle(video);
   const requestId = crypto.randomUUID();
@@ -509,9 +523,7 @@ async function capturedVideos(tabId: number | undefined, target?: Element): Prom
     if (!state?.items || (tabId !== undefined && state.tabId !== tabId)) return [];
     const videos = target instanceof HTMLVideoElement ? [target] : target?.querySelectorAll('video') ?? [];
     const activeVideo = videos.length > 1 ? largestVisible(videos) ?? videos[0] : videos[0];
-    const preview = activeVideo
-      ? (httpUrl(activeVideo.getAttribute('poster')) ?? captureVideoThumbnail(activeVideo))
-      : undefined;
+    const preview = activeVideo ? findVideoPreview(activeVideo) : undefined;
     const duration = activeVideo && Number.isFinite(activeVideo.duration) && activeVideo.duration > 0
       ? activeVideo.duration
       : undefined;
