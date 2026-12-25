@@ -281,11 +281,32 @@ function sortStreams(list: HTMLElement) {
   const rows = Array.from(list.querySelectorAll<HTMLElement>(':scope > .item'));
   rows.sort(({ dataset: a }, { dataset: b }) => {
     if (a.kind !== b.kind) return a.kind === 'video' ? -1 : 1;
+    // Keep progressive muxed MP4 (HD=0, SD=1) above DASH-only tracks (2) so users don't grab a silent stream first.
+    const aProgressive = Number(a.qualityRank) <= 1 ? 0 : 1;
+    const bProgressive = Number(b.qualityRank) <= 1 ? 0 : 1;
+    if (aProgressive !== bProgressive) return aProgressive - bProgressive;
     return Number(b.sizeBytes) - Number(a.sizeBytes) || Number(a.qualityRank) - Number(b.qualityRank);
   });
   rows.forEach((row, index) => {
     if (row !== list.children[index]) list.insertBefore(row, list.children.item(index));
   });
+}
+
+function captureVideoThumbnail(video: HTMLVideoElement): string | undefined {
+  if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return undefined;
+  try {
+    const scale = Math.min(1, 96 / Math.max(video.videoWidth, video.videoHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return undefined;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+    return dataUrl.startsWith('data:image/') ? dataUrl : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function mediaRow(item: PickedMedia, download: Download) {
@@ -298,7 +319,6 @@ function mediaRow(item: PickedMedia, download: Download) {
   if (item.preview) {
     const thumbnail = node('img', 'preview');
     thumbnail.alt = '';
-    thumbnail.loading = 'lazy';
     thumbnail.onerror = () => thumbnail.replaceWith(placeholder);
     thumbnail.src = item.preview;
     row.append(thumbnail);
@@ -399,6 +419,8 @@ async function facebookStreams(target: Element): Promise<PickedMedia[]> {
     const image = largestVisible(video.parentElement.querySelectorAll('img'), minPickSize);
     if (image) posterUrl = bestImage(image);
   }
+  const framePreview = captureVideoThumbnail(video);
+  const preview = posterUrl ?? framePreview;
   const postTitle = extractFacebookPostTitle(video);
   const requestId = crypto.randomUUID();
   const media = await new Promise<FacebookExtractedMedia[]>(resolve => {
@@ -422,6 +444,7 @@ async function facebookStreams(target: Element): Promise<PickedMedia[]> {
     }
   });
 
+  const hasSeparateAudio = media.some(entry => entry?.kind === 'audio');
   const streams: PickedMedia[] = [];
   for (const entry of media) {
     if ((entry?.kind !== 'video' && entry?.kind !== 'audio') || typeof entry.url !== 'string' || !/^https?:\/\//i.test(entry.url)) continue;
@@ -430,10 +453,12 @@ async function facebookStreams(target: Element): Promise<PickedMedia[]> {
     const label = typeof entry.label === 'string' ? entry.label : '';
     const tier = label.match(/\b(HD|SD)\b/i)?.[1]?.toUpperCase();
     const height = entry.height || label.match(/\b(\d{3,4})p\b/i)?.[1];
+    const isDashVideoOnly = entry.kind === 'video' && entry.quality === 'DASH' && hasSeparateAudio;
     const fallbackLabel = entry.kind === 'audio' ? 'Audio' : tier ? tier + ' MP4' : height ? height + 'p' : 'MP4';
+    const baseResolution = entry.width && entry.height ? `${entry.width}×${entry.height}` : label;
     streams.push({
-      url, kind: entry.kind, preview: posterUrl, title: postTitle ?? 'Facebook ' + fallbackLabel,
-      resolution: entry.width && entry.height ? `${entry.width}×${entry.height}` : label,
+      url, kind: entry.kind, preview, title: postTitle ?? 'Facebook ' + fallbackLabel,
+      resolution: isDashVideoOnly ? `${baseResolution} · No audio` : baseResolution,
       qualityRank: tier === 'HD' ? 0 : tier === 'SD' ? 1 : 2,
     });
   }
@@ -675,11 +700,15 @@ export default defineContentScript({
     }
 
     function storyAreaAt(element: Element, x: number, y: number) {
-      if (!(element instanceof HTMLVideoElement || element instanceof HTMLImageElement) || !isVisible(element)) return 0;
+      if (!isVisible(element)) return 0;
       const rect = element.getBoundingClientRect();
       if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) return 0;
-      if (element instanceof HTMLImageElement && (rect.width < 160 || rect.height < 160 || !bestImage(element))) return 0;
-      return rect.width * rect.height;
+      if (element instanceof HTMLVideoElement) return rect.width * rect.height;
+      if (element instanceof HTMLImageElement) {
+        return rect.width >= 160 && rect.height >= 160 && bestImage(element) ? rect.width * rect.height : 0;
+      }
+      if (rect.width >= 160 && rect.height >= 160 && !backgrounds(element).next().done) return rect.width * rect.height;
+      return 0;
     }
 
     function resolvePickTarget(x: number, y: number, fallback?: Element): Element | undefined {
@@ -699,7 +728,7 @@ export default defineContentScript({
       if (story) {
         let closest: Element | undefined;
         let smallestArea = Infinity;
-        for (const media of document.querySelectorAll('video, img')) {
+        for (const media of document.querySelectorAll('video, img, [style*="background"]')) {
           const area = storyAreaAt(media, x, y);
           if (area && area < smallestArea) {
             closest = media;
@@ -707,6 +736,8 @@ export default defineContentScript({
           }
         }
         if (closest) return closest;
+        const active = largestVisible(document.querySelectorAll('video, img'), 160);
+        if (active) return active;
       }
       const top = layers[0];
       return top && withinPickArea(top) ? top : undefined;
