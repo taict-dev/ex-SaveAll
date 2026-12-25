@@ -126,7 +126,7 @@ function dashTrack(url: string, attrs: Attributes): FacebookExtractedMedia {
   };
 }
 
-function* dashMedia(xml: string): Generator<FacebookExtractedMedia> {
+export function* dashMedia(xml: string): Generator<FacebookExtractedMedia> {
   const tags = /<!--[\s\S]*?-->|<(\/?)(AdaptationSet|Representation)\b([^<>]*)>|<BaseURL\b[^<>]*>([^<]*)<\/BaseURL\s*>/g;
   let parent: Attributes = {};
   let representation: Attributes | undefined;

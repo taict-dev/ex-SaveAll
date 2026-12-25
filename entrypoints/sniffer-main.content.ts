@@ -1,3 +1,5 @@
+import { isInstagramHost } from "../src/core/ig-extractor";
+import { rememberInstagram, resolveInstagram } from "../src/core/ig-sniffer";
 import { defineContentScript } from "wxt/utils/define-content-script";
 import { extractFacebookMediaForVideo, extractFacebookMediaFromText, hasFacebookMediaMarker, isFacebookHost, type FacebookExtractedMedia } from "../src/core/fb-extractor";
 import { classifyMediaKind, parseContentLength } from "../src/core/media-resolver";
@@ -237,6 +239,7 @@ function hookFetch() {
           const contentType = headers.get("content-type");
           inspectResponse(url, contentType, headers.get("content-length"), args[0]);
           if (!/json|text|javascript/i.test(contentType ?? "") && !url.includes("/api/graphql")) return;
+          if (isInstagramHost(location.hostname) && /\/(?:api|graphql)\b/.test(url)) return response.clone().text().then(rememberInstagram);
           if (!isFacebookHost(url) && !isFacebookHost(location.href)) return;
           return response.clone().text().then((text) => emitFacebookMedia(text, url));
         })
@@ -255,6 +258,11 @@ function hookXhr() {
     if (event.type !== "load" && this.readyState !== XMLHttpRequest.HEADERS_RECEIVED) return;
     if (event.type === "load") {
       observe(() => {
+        if (isInstagramHost(location.hostname) && /\/(?:api|graphql)\b/.test(this.responseURL || urls.get(this) || "")) {
+          if (this.responseType === "json") rememberInstagram(this.response);
+          else if (!this.responseType || this.responseType === "text") rememberInstagram(this.responseText);
+          return;
+        }
         if (this.responseType !== "" && this.responseType !== "text") return;
         if (isFacebookHost(this.responseURL) || isFacebookHost(location.href)) emitFacebookMedia(this.responseText, this.responseURL || urls.get(this));
       });
@@ -315,6 +323,7 @@ export default defineContentScript({
     observe(hookXhr);
     observe(hookMediaSource);
     observe(() => {
+      if (isInstagramHost(location.hostname)) window.addEventListener("message", resolveInstagram);
       if (!isFacebookHost(location.href)) return;
       window.addEventListener("message", resolveFacebookVideo);
       if (document.readyState === "loading") {

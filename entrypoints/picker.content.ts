@@ -1,3 +1,5 @@
+import { instagramTarget, requestInstagram } from '../src/core/ig-picker';
+import { isInstagramHost } from '../src/core/ig-extractor';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { extractFacebookVideoId, extractPosterToken, isFacebookHost, type FacebookExtractedMedia } from '../src/core/fb-extractor';
 import { rewriteToMaxRes } from '../src/core/max-res-rewriter';
@@ -577,6 +579,26 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
     container.append(row);
     return true;
   }
+  if (instagramTarget(target) && (target instanceof HTMLVideoElement || target instanceof HTMLImageElement)) {
+    const fallback = mediaOn(target).next().value;
+    const preview = target instanceof HTMLVideoElement ? fallback?.preview : undefined;
+    const pending = node('p', 'hint', 'Looking for this media…');
+    list.append(pending);
+    void requestInstagram(target, preview).then(media => {
+      if (!list.isConnected) return;
+      pending.remove();
+      if (media) {
+        add({
+          ...media,
+          resolution: media.width && media.height ? media.width + '×' + media.height : fallback?.resolution ?? '',
+          preview: media.preview ?? preview,
+          duration: media.duration ?? fallback?.duration,
+        });
+      } else if (fallback?.url) add(fallback);
+      else list.append(node('p', 'hint', 'Could not isolate this exact media.'));
+    });
+    return entries;
+  }
   for (const item of scanSelection(target)) {
     if (!add(item) || !item.url) continue;
     entries.push({ url: item.url, kind: item.kind, filename: zipFilename(item, item.url, entries.length + 1) });
@@ -786,6 +808,17 @@ export default defineContentScript({
       const layers = layersAt(x, y, fallback);
       // Floating Messenger chat tabs over /stories/ wrap messages in role="article" (or role="dialog").
       const inChatOverlay = layers.some(el => el.closest('[role="dialog"], [role="article"], [data-pagelet*="ChatTab"]'));
+      if (isInstagramHost(location.hostname) && !location.pathname.startsWith('/direct/')) {
+        const chat = layers[0]?.closest('[role="log"], [role="article"], [data-pagelet*="ChatTab"], [aria-label="Chats"], [aria-label="Messages"]');
+        const root = chat ?? layers[0]?.closest('article, [role="dialog"]') ?? document;
+        if (chat && !layers.some(el => chat.contains(el) && el.matches('img, video'))) return layers[0];
+        const underPointer = (el: Element) => el.matches('img,video') && root.contains(el) && storyAreaAt(el, x, y) > 0;
+        const direct = layers.find(underPointer);
+        if (direct) return direct;
+        const covered = Array.from(root.querySelectorAll('video,img')).filter(underPointer);
+        if (covered.length) return covered.find(el => el instanceof HTMLVideoElement && !el.paused) ?? covered[0];
+        if (chat) return layers[0];
+      }
       const story = !inChatOverlay && isFacebookHost(location.href) && location.pathname.startsWith('/stories/');
       const hasMediaInside = (element: Element) => {
         if (story) return storyAreaAt(element, x, y) > 0;
@@ -874,7 +907,7 @@ export default defineContentScript({
       if (!target) return;
       const item = mediaOn(target).next().value;
       if (!item) return hideHover();
-      if (!item.url) return openCard(target);
+      if (!item.url || instagramTarget(target)) return openCard(target);
       void download(quick, quickRequest(item, item.url));
     };
 
