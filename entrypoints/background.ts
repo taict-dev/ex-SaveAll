@@ -9,10 +9,11 @@ import type { DownloadJob, MediaItem, MediaVariant, OffscreenRequest, RawMediaCa
 const tabStorageKey = "downloadall_tabs_v1";
 const maxTabItems = 200;
 type SavedTab = TabMediaState & { documentId?: string; previousDocumentId?: string };
-type BlobRequest = Extract<OffscreenRequest, { type: "CONVERT_IMAGE" | "BUILD_ZIP" }>;
+type BlobRequest = Exclude<OffscreenRequest, { type: "REVOKE_BLOB" | "LIST_BLOBS" }>;
 type BlobResult = { blobUrl: string; sizeBytes: number } & (
   | { width: number; height: number; mimeType: string }
   | { entryCount: number; failedUrls: string[] }
+  | { mimeType: string; width?: never; height?: never }
 );
 
 const offscreenUrl = "offscreen.html";
@@ -32,7 +33,7 @@ function ensureOffscreenDocument(): Promise<void> {
     await chrome.offscreen.createDocument({
       url: offscreenUrl,
       reasons: ["BLOBS" as chrome.offscreen.Reason],
-      justification: "Convert images and build ZIP archives locally.",
+      justification: "Convert images, build ZIP archives, and assemble media streams locally.",
     });
   })().finally(() => {
     creatingOffscreen = undefined;
@@ -279,6 +280,15 @@ export default defineBackground(() => {
     }, sanitizeFilename((request.template?.trim() || "DownloadAll").replace(/\.zip$/i, "") + ".zip"));
   }
 
+  async function downloadStream(request: Extract<RuntimeRequest, { type: "DOWNLOAD_STREAM" }>) {
+    const filename = sanitizeFilename(request.filename);
+    const stream = { target: "offscreen", jobId: crypto.randomUUID(), filename, ...(request.audioOnly && { audioOnly: true }) } as const;
+    if (request.streamKind === "hls") {
+      return downloadBlob({ ...stream, type: "DOWNLOAD_HLS_STREAM", playlistUrl: request.url }, filename);
+    }
+    return downloadBlob({ ...stream, type: "DOWNLOAD_DASH_STREAM", manifestUrl: request.url }, filename);
+  }
+
   console.info("[DownloadAll] Service worker initialized", __BUILD_TARGET__);
   recoverJobs();
 
@@ -382,6 +392,8 @@ export default defineBackground(() => {
         return respond(convertAndDownloadImage(request));
       case "DOWNLOAD_BATCH_ZIP":
         return respond(downloadBatchZip(request));
+      case "DOWNLOAD_STREAM":
+        return respond(downloadStream(request));
       case "CANCEL_DOWNLOAD":
         return respond(manager.cancelDownload(request.jobId).then(jobResponse));
       case "RETRY_DOWNLOAD":

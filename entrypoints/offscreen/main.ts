@@ -1,5 +1,8 @@
+import { parseDashManifest, type DashManifest, type DashTrack } from "../../src/core/dash-parser";
+import { parseHlsPlaylist, type HlsAudioTrack, type HlsPlaylist, type HlsSegment, type HlsVariant } from "../../src/core/hls-parser";
 import { classifyMediaKind } from "../../src/core/media-resolver";
 import { formatZipEntryName } from "../../src/core/naming";
+import { concatUint8Arrays, downloadAndAssembleSegments, type DownloadSegmentsOptions, UNSUPPORTED_PROTECTED_STREAM_MESSAGE } from "../../src/core/stream-downloader";
 import type { ImageConvertOptions, OffscreenRequest, ZipJobEntry } from "../../src/core/types";
 import { buildZip } from "../../src/core/zip-builder";
 
@@ -27,10 +30,19 @@ function fitDimensions(srcW: number, srcH: number, maxW?: number, maxH?: number)
   };
 }
 
-async function fetchMedia(url: string): Promise<Blob> {
+async function fetchResponse(url: string): Promise<Response> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Download failed (HTTP ${response.status}).`);
-  return response.blob();
+  return response;
+}
+
+async function fetchMedia(url: string): Promise<Blob> {
+  return (await fetchResponse(url)).blob();
+}
+
+async function fetchManifest<T>(url: string, parse: (text: string, baseUrl: string) => T): Promise<T> {
+  const response = await fetchResponse(url);
+  return parse(await response.text(), response.url || url);
 }
 
 async function convertImageToBytes(url: string, options: ImageConvertOptions, source?: Blob) {
@@ -79,6 +91,90 @@ async function buildArchive(jobId: string, entries: ZipJobEntry[]) {
   return { ...storeBlob(jobId, blob), entryCount: files.length, failedUrls };
 }
 
+const protectedStream = { ok: false, error: UNSUPPORTED_PROTECTED_STREAM_MESSAGE } as const;
+
+function pixels(track: HlsVariant | DashTrack): number {
+  return (track.width ?? 1) * (track.height ?? 0);
+}
+
+function highestQuality<T extends HlsVariant | DashTrack>(tracks: readonly T[]): T | undefined {
+  return [...tracks].sort((a, b) => pixels(b) - pixels(a) || b.bandwidth - a.bandwidth)[0];
+}
+
+function streamPart(data: Uint8Array): BlobPart {
+  if (data.buffer instanceof ArrayBuffer && data.byteLength === data.buffer.byteLength) return data.buffer;
+  return data.slice();
+}
+
+async function storeStream(jobId: string, tracks: DownloadSegmentsOptions[], mimeType: string) {
+  if (!tracks.length) throw new Error("No playable stream segments were found.");
+  const parts: Uint8Array[] = [];
+  for (const options of tracks) {
+    parts.push(await downloadAndAssembleSegments(options));
+  }
+  const bytes = parts.length === 1 ? parts[0] : concatUint8Arrays(parts);
+  const blob = new Blob([streamPart(bytes)], { type: mimeType });
+  return { ...storeBlob(jobId, blob), mimeType };
+}
+
+function hlsSegmentOptions(segments: readonly HlsSegment[]): DownloadSegmentsOptions {
+  return {
+    urls: segments.map((segment) => segment.url),
+    initUrl: segments[0]?.initUrl,
+    segmentKeys: segments.map((segment) => ({ ...segment.key, sequence: segment.sequence })),
+  };
+}
+
+async function downloadHlsStream(message: Extract<OffscreenRequest, { type: "DOWNLOAD_HLS_STREAM" }>) {
+  const playlist = await fetchManifest<HlsPlaylist>(message.playlistUrl, parseHlsPlaylist);
+  let variant: HlsVariant | undefined;
+  let audio: HlsAudioTrack | undefined;
+  if (playlist.kind === "master") {
+    variant = highestQuality(playlist.variants);
+    const groupId = variant?.audioGroupId;
+    const renditions = playlist.audioTracks.filter((track) => groupId && track.groupId === groupId && track.url);
+    audio = renditions.find((track) => track.isDefault) ?? renditions[0];
+  } else if (playlist.hasUnsupportedEncryption) {
+    return protectedStream;
+  }
+
+  const audioUrl = message.audioPlaylistUrl ?? audio?.url;
+  const urls = new Set<string>();
+  if (!message.audioOnly) urls.add(variant?.url ?? message.playlistUrl);
+  if (audioUrl) urls.add(audioUrl);
+  if (!urls.size) throw new Error("No separate audio playlist is available.");
+
+  const tracks: DownloadSegmentsOptions[] = [];
+  for (const url of urls) {
+    const media = url === message.playlistUrl ? playlist : await fetchManifest(url, parseHlsPlaylist);
+    if (media.kind === "media" && media.hasUnsupportedEncryption) return protectedStream;
+    if (media.kind !== "media" || !media.segments.length) throw new Error("The playlist contains no playable segments.");
+    tracks.push(hlsSegmentOptions(media.segments));
+  }
+  return storeStream(message.jobId, tracks, "video/mp2t");
+}
+
+function selectDashTrack(manifest: DashManifest, kind: DashTrack["kind"], id?: string): DashTrack | undefined {
+  const playable = manifest.tracks.filter((track) => track.kind === kind && !track.isProtected && track.segmentUrls.length > 0);
+  if (id === undefined) return highestQuality(playable);
+  const selected = playable.find((track) => track.id === id);
+  if (!selected) throw new Error(`The selected ${kind} track is unavailable.`);
+  return selected;
+}
+
+async function downloadDashStream(message: Extract<OffscreenRequest, { type: "DOWNLOAD_DASH_STREAM" }>) {
+  const manifest = await fetchManifest<DashManifest>(message.manifestUrl, parseDashManifest);
+  if (manifest.hasProtectedContent) return protectedStream;
+  const video = message.audioOnly ? undefined : selectDashTrack(manifest, "video", message.videoTrackId);
+  const audio = selectDashTrack(manifest, "audio", message.audioTrackId);
+  const tracks: DownloadSegmentsOptions[] = [];
+  for (const track of [video, audio]) {
+    if (track) tracks.push({ urls: track.segmentUrls, initUrl: track.initUrl });
+  }
+  const mimeType = video ? video.mimeType || "video/mp4" : audio?.mimeType || "audio/mp4";
+  return storeStream(message.jobId, tracks, mimeType);
+}
+
 async function handleRequest(message: OffscreenRequest) {
   switch (message.type) {
     case "CONVERT_IMAGE": {
@@ -88,6 +184,10 @@ async function handleRequest(message: OffscreenRequest) {
     }
     case "BUILD_ZIP":
       return buildArchive(message.jobId, message.entries);
+    case "DOWNLOAD_HLS_STREAM":
+      return downloadHlsStream(message);
+    case "DOWNLOAD_DASH_STREAM":
+      return downloadDashStream(message);
     case "REVOKE_BLOB":
       revokeBlob(message.jobId);
       return { ok: true };

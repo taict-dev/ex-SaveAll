@@ -1,4 +1,6 @@
+import { fullOnlyAdapters } from "#full-adapters";
 import type { BuildTarget } from "../config/build-target";
+import { SHARED_PLATFORM_ADAPTERS } from "./platforms";
 
 export interface MediaAdapter {
   readonly id: string;
@@ -13,5 +15,5 @@ const genericAdapter: MediaAdapter = {
 };
 
 export function getRegisteredAdapters(target: BuildTarget = __BUILD_TARGET__): MediaAdapter[] {
-  return [genericAdapter];
+  return [...SHARED_PLATFORM_ADAPTERS, ...(target === "full" ? fullOnlyAdapters : []), genericAdapter];
 }

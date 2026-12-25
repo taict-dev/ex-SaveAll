@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'wxt';
 import { getContentScriptMatches, getOutputDirName, isFullTarget, resolveBuildTarget } from './src/config/build-target';
 
@@ -9,6 +10,13 @@ export default defineConfig({
   outDirTemplate: `${getOutputDirName(target)}{{modeSuffix}}`,
   vite: () => ({
     define: { __BUILD_TARGET__: JSON.stringify(target) },
+    resolve: {
+      alias: {
+        '#full-adapters': fileURLToPath(
+          new URL(isFullTarget(target) ? './src/adapters/full/index.ts' : './src/adapters/empty-full-adapters.ts', import.meta.url),
+        ),
+      },
+    },
   }),
   hooks: {
     'build:manifestGenerated': (_wxt, manifest) => {

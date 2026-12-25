@@ -89,6 +89,8 @@ export interface ZipJobEntry {
 export type OffscreenRequest =
   | { target: 'offscreen'; type: 'CONVERT_IMAGE'; jobId: string; url: string; options: ImageConvertOptions }
   | { target: 'offscreen'; type: 'BUILD_ZIP'; jobId: string; entries: ZipJobEntry[] }
+  | { target: 'offscreen'; type: 'DOWNLOAD_HLS_STREAM'; jobId: string; playlistUrl: string; audioPlaylistUrl?: string; filename: string; audioOnly?: boolean }
+  | { target: 'offscreen'; type: 'DOWNLOAD_DASH_STREAM'; jobId: string; manifestUrl: string; videoTrackId?: string; audioTrackId?: string; filename: string; audioOnly?: boolean }
   | { target: 'offscreen'; type: 'REVOKE_BLOB'; jobId: string }
   | { target: 'offscreen'; type: 'LIST_BLOBS' };
 
@@ -99,6 +101,7 @@ export type RuntimeRequest =
   | { type: 'START_DOWNLOAD'; tabId: number; mediaId: string; variantId: string; filename?: string; referrer?: string }
   | { type: 'CONVERT_AND_DOWNLOAD_IMAGE'; tabId: number; mediaId: string; variantId: string; options: ImageConvertOptions; filename?: string }
   | { type: 'DOWNLOAD_BATCH_ZIP'; tabId: number; mediaIds: string[]; template?: string; convert?: ImageConvertOptions }
+  | { type: 'DOWNLOAD_STREAM'; tabId: number; url: string; streamKind: 'hls' | 'dash'; filename: string; audioOnly?: boolean }
   | { type: 'CANCEL_DOWNLOAD'; jobId: string }
   | { type: 'RETRY_DOWNLOAD'; jobId: string }
   | { type: 'STATE_UPDATED'; tabId: number };
