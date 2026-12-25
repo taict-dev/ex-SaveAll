@@ -29,6 +29,12 @@ export function rewriteToMaxRes(rawUrl: string): { url: string; rewritten: boole
     rule = 'reddit';
   } else if (hostname.endsWith('.cdninstagram.com') || hostname.endsWith('.fbcdn.net')) {
     url.pathname = pathname.replace(/\/[sp]\d+x\d+(?=\/)/g, '');
+    const stp = url.searchParams.get('stp');
+    if (stp) {
+      const withoutResize = stp.split('_').filter(token => !/^[sp]\d+x\d+$/.test(token)).join('_');
+      if (!withoutResize) url.searchParams.delete('stp');
+      else if (withoutResize !== stp) url.searchParams.set('stp', withoutResize);
+    }
     const facebookHost = hostname.startsWith('scontent') && hostname.endsWith('.fbcdn.net');
     const instagramPath = /\/(?:t51\.|instagram\/)/i.test(pathname) || url.searchParams.has('ig_cache_key');
     rule = facebookHost && !instagramPath ? 'facebook' : 'instagram';

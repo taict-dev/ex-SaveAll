@@ -15,6 +15,8 @@ type PickedMedia = {
 type ZipRequest = Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD_ZIP' }>;
 type DownloadRequest = ZipRequest | Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD' }>;
 
+const minPickSize = 80;
+
 function httpUrl(value: string | null | undefined): string | undefined {
   if (!value?.trim()) return;
   try {
@@ -28,13 +30,16 @@ function httpUrl(value: string | null | undefined): string | undefined {
 function bestImage(img: HTMLImageElement) {
   let best: string | undefined;
   let score = 0;
-  for (const [, raw, descriptor] of img.srcset.matchAll(/(?:^|,)\s*(\S+)(?:\s+(\d*\.?\d+)[wx])?\s*(?=,|$)/gi)) {
-    const weight = Number(descriptor ?? 1);
-    if (weight <= score) continue;
-    const url = httpUrl(raw);
-    if (url) {
-      score = weight;
-      best = url;
+  const sources = img.closest('picture')?.querySelectorAll<HTMLSourceElement>('source[srcset]') ?? [];
+  for (const { srcset } of [img, ...sources]) {
+    for (const [, raw, descriptor] of srcset.matchAll(/(?:^|,)\s*(\S+)(?:\s+(\d*\.?\d+)[wx])?\s*(?=,|$)/gi)) {
+      const weight = Number(descriptor ?? 1);
+      if (weight <= score) continue;
+      const url = httpUrl(raw);
+      if (url) {
+        score = weight;
+        best = url;
+      }
     }
   }
   return best ?? httpUrl(img.currentSrc) ?? (img.getAttribute('src')?.trim() ? httpUrl(img.src) : undefined);
@@ -60,16 +65,19 @@ function dimensions(element: Element) {
 }
 
 function photo(url: string, title: string, resolution: string): PickedMedia {
-  return { kind: 'image', url: rewriteToMaxRes(url).url, preview: url, title: title || 'image', resolution };
+  const { url: downloadUrl, rewritten } = rewriteToMaxRes(url);
+  return {
+    kind: 'image', url: downloadUrl, preview: url, title: title || 'image',
+    resolution: rewritten ? resolution + ' → max' : resolution,
+  };
 }
 
 function* mediaOn(element: Element, minSize = 0): Generator<PickedMedia, void> {
   if (element instanceof HTMLImageElement) {
-    const size = dimensions(element);
     const rect = element.getBoundingClientRect();
-    if (size.width >= minSize && size.height >= minSize && rect.width >= minSize && rect.height >= minSize) {
+    if (rect.width >= minSize && rect.height >= minSize) {
       const url = bestImage(element);
-      if (url) yield photo(url, element.alt, deriveVariantLabel(size));
+      if (url) yield photo(url, element.alt, deriveVariantLabel(dimensions(element)));
     }
   } else if (element instanceof HTMLVideoElement) {
     const poster = httpUrl(element.getAttribute('poster'));
@@ -106,16 +114,15 @@ function pageRoot(element: Element) {
 }
 
 function* scanSelection(element: Element): Generator<PickedMedia, void> {
-  yield* mediaOn(element, 80);
-  for (const child of element.querySelectorAll('*')) yield* mediaOn(child, 80);
+  yield* mediaOn(element, minPickSize);
+  for (const child of element.querySelectorAll('*')) yield* mediaOn(child, minPickSize);
 }
 
 function describe(element: Element) {
   const name = element.localName;
-  if (element instanceof HTMLImageElement || element instanceof HTMLVideoElement) {
-    return name + ' · ' + deriveVariantLabel(dimensions(element));
-  }
   if (pageRoot(element)) return 'Pick a smaller element';
+  const item = mediaOn(element, minPickSize).next().value;
+  if (item) return name + ' · ' + item.resolution;
   const photos = element.getElementsByTagName('img').length;
   const videos = element.getElementsByTagName('video').length;
   const counts = [photos && photos + (photos === 1 ? ' photo' : ' photos'), videos && videos + (videos === 1 ? ' video' : ' videos')];
@@ -364,7 +371,7 @@ export default defineContentScript({
 
     let picking = false;
     let target: Element | undefined;
-    let point: { x: number; y: number } | undefined;
+    let point: PointerEvent | undefined;
     let frame = 0;
     let hideTimer = 0;
     let noticeTimer = 0;
@@ -449,13 +456,86 @@ export default defineContentScript({
       badge.style.top = Math.max(0, rect.top >= 28 ? rect.top - 28 : rect.top + 4) + 'px';
     }
 
+    function layersAt(x: number, y: number, fallback?: Element) {
+      const selectable = (element: Element) => !host.contains(element) && !pageRoot(element);
+      const layers = document.elementsFromPoint(x, y).filter(selectable);
+      if (!layers.length && fallback && selectable(fallback)) layers.push(fallback);
+      return layers;
+    }
+
+    function withinPickArea(element: Element) {
+      const { width, height } = element.getBoundingClientRect();
+      return width * height <= innerWidth * innerHeight * 1.8;
+    }
+
+    function* nearbyMedia(layers: Element[]) {
+      const seen = new Set(layers);
+      const top = layers[0];
+      if (!top) return;
+      const selector = 'img, video, [style*="background"]';
+      for (const container of layers) {
+        if (!withinPickArea(container)) continue;
+        for (const media of container.children) {
+          if (seen.has(media) || !media.matches(selector)) continue;
+          seen.add(media);
+          yield { container, media };
+        }
+      }
+      let container: Element | null = top;
+      for (let depth = 0; container && depth <= 3 && !pageRoot(container); depth++) {
+        if (withinPickArea(container)) {
+          if (!seen.has(container)) {
+            seen.add(container);
+            yield { container, media: container };
+          }
+          for (const media of container.querySelectorAll(selector)) {
+            if (seen.has(media)) continue;
+            seen.add(media);
+            yield { container, media };
+          }
+        }
+        container = container.parentElement;
+      }
+    }
+
+    function resolvePickTarget(x: number, y: number, fallback?: Element): Element | undefined {
+      const layers = layersAt(x, y, fallback);
+      const hasMediaInside = (element: Element) => {
+        if (element instanceof HTMLVideoElement) return true;
+        if (element instanceof HTMLImageElement) return !mediaOn(element, minPickSize).next().done;
+        return withinPickArea(element) && !mediaOn(element, minPickSize).next().done;
+      };
+      const direct = layers.find(hasMediaInside);
+      if (direct) return direct;
+      const top = layers[0];
+      if (!top) return;
+      for (const { container, media } of nearbyMedia(layers)) {
+        if (hasMediaInside(media)) return container;
+      }
+      return withinPickArea(top) ? top : undefined;
+    }
+
+    function* hoverTargets(x: number, y: number) {
+      const layers = layersAt(x, y);
+      yield* layers;
+      for (const { media } of nearbyMedia(layers)) {
+        const rect = media.getBoundingClientRect();
+        if (x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom) yield media;
+      }
+    }
+
     function track() {
       frame = 0;
-      if (!point || !card.hidden) return;
-      for (const element of document.elementsFromPoint(point.x, point.y)) {
-        if (host.contains(element)) continue;
+      const event = point;
+      if (!event || !card.hidden) return;
+      if (picking) {
+        const clicked = event.target instanceof Element ? event.target : undefined;
+        const element = resolvePickTarget(event.clientX, event.clientY, clicked);
+        if (!element) return hideHover();
+        return mark(element, element.getBoundingClientRect());
+      }
+      for (const element of hoverTargets(event.clientX, event.clientY)) {
         const rect = element.getBoundingClientRect();
-        if (picking) return mark(element, rect);
         if (rect.width < 160 || rect.height < 120) continue;
         if (element.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false) continue;
         if (target !== element) {
@@ -470,8 +550,7 @@ export default defineContentScript({
         quick.style.top = Math.max(8, Math.min(rect.top + 8, innerHeight - quick.offsetHeight - 8)) + 'px';
         return;
       }
-      if (picking) hideHover();
-      else hideSoon();
+      hideSoon();
     }
 
     function schedule() {
@@ -516,7 +595,7 @@ export default defineContentScript({
     chrome.runtime.onMessage.addListener(onMessage);
     ctx.addEventListener(window, 'pointermove', event => {
       if (!card.hidden || event.target === host) return;
-      point = { x: event.clientX, y: event.clientY };
+      point = event;
       schedule();
     }, { capture: true, passive: true });
     ctx.addEventListener(window, 'pointerout', event => {
@@ -532,12 +611,13 @@ export default defineContentScript({
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();
-      const clicked = event.target;
-      if (!(clicked instanceof Element) || pageRoot(clicked)) {
+      const clicked = event.target instanceof Element ? event.target : undefined;
+      const element = resolvePickTarget(event.clientX, event.clientY, clicked);
+      if (!element) {
         notify('Pick a smaller element. Press Esc to cancel.');
         return;
       }
-      openCard(clicked);
+      openCard(element);
     }, { capture: true });
     ctx.addEventListener(window, 'keydown', event => {
       if (event.key !== 'Escape' || (!picking && card.hidden)) return;
