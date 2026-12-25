@@ -359,6 +359,15 @@ function mediaRow(item: PickedMedia, download: Download) {
     thumbnail.onerror = () => thumbnail.replaceWith(placeholder);
     thumbnail.src = item.preview;
     row.append(thumbnail);
+  } else if (item.kind === 'video' && item.url && /^https?:\/\//i.test(item.url)) {
+    const thumbnail = node('video', 'preview');
+    thumbnail.muted = true;
+    thumbnail.playsInline = true;
+    thumbnail.preload = 'metadata';
+    thumbnail.onerror = () => thumbnail.replaceWith(placeholder);
+    const hash = item.url.includes('#') ? '' : '#t=0.1';
+    thumbnail.src = item.url + hash;
+    row.append(thumbnail);
   } else {
     row.append(placeholder);
   }
