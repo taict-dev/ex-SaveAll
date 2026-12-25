@@ -1,21 +1,30 @@
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { rewriteToMaxRes } from '../src/core/max-res-rewriter';
-import { buildCanonicalMediaKey, classifyMediaKind, deriveVariantLabel, sanitizeFilename } from '../src/core/media-resolver';
+import { buildCanonicalMediaKey, classifyMediaKind, deriveVariantLabel, sanitizeFilename, stripByteRangeParams } from '../src/core/media-resolver';
 import type { MediaKind, RuntimeRequest } from '../src/core/types';
 import type { TabStateResponse } from '../src/core/types';
 
 type PickedMedia = {
-  kind: Extract<MediaKind, 'image' | 'video'>;
+  kind: Extract<MediaKind, 'image' | 'video' | 'audio'>;
   title: string;
   url?: string;
   preview?: string;
   resolution: string;
+  sizeBytes?: number;
 };
 
 type ZipRequest = Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD_ZIP' }>;
 type DownloadRequest = ZipRequest | Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD' }>;
 
 const minPickSize = 80;
+
+function formatSize(bytes?: number): string {
+  if (bytes === undefined || !Number.isSafeInteger(bytes) || bytes < 0) return '';
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 ** 2) return Math.round(bytes / 1024) + ' KB';
+  if (bytes < 1024 ** 3) return (bytes / 1024 ** 2).toFixed(1) + ' MB';
+  return (bytes / 1024 ** 3).toFixed(1) + ' GB';
+}
 
 function httpUrl(value: string | null | undefined): string | undefined {
   if (!value?.trim()) return;
@@ -236,6 +245,9 @@ const styles = `
   .details { flex: 1; min-width: 0; }
   .title { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; margin-bottom: 3px; }
   .info, .hint { color: var(--muted); font-size: 12px; }
+  .info { flex-wrap: wrap; row-gap: 2px; }
+  .size { white-space: nowrap; }
+  .size:empty { display: none; }
   .kind { padding: 1px 4px; background: var(--subtle); color: #235fa7; border-radius: 4px; font-size: 10px; }
   .video { color: #5348ad; }
   .hint { margin: 8px 0; }
@@ -257,10 +269,16 @@ function button(label: string, className = '') {
 
 type Download = (control: HTMLButtonElement, request: DownloadRequest) => void;
 
+const mediaLabels = {
+  image: { badge: 'IMG', placeholder: 'IMG' },
+  video: { badge: 'VID', placeholder: '▶' },
+  audio: { badge: 'AUD', placeholder: '♪' },
+};
+
 function mediaRow(item: PickedMedia, download: Download) {
   const row = node('div', 'item');
-  const image = item.kind === 'image';
-  const placeholder = node('span', 'preview', image ? 'IMG' : '▶');
+  const label = mediaLabels[item.kind];
+  const placeholder = node('span', 'preview', label.placeholder);
   if (item.preview) {
     const thumbnail = node('img', 'preview');
     thumbnail.alt = '';
@@ -272,7 +290,14 @@ function mediaRow(item: PickedMedia, download: Download) {
     row.append(placeholder);
   }
   const info = node('div', 'info');
-  info.append(node('strong', 'kind ' + item.kind, image ? 'IMG' : 'VID'), node('span', '', item.resolution));
+  const sizeNode = node('span', 'size', formatSize(item.sizeBytes));
+  info.append(node('strong', 'kind ' + item.kind, label.badge), node('span', '', item.resolution), sizeNode);
+  if (item.sizeBytes === undefined && item.url && /^https?:\/\//i.test(item.url)) {
+    const request: RuntimeRequest = { type: 'PROBE_MEDIA_SIZE', url: item.url };
+    void chrome.runtime.sendMessage<RuntimeRequest, { sizeBytes?: number } | undefined>(request).then(response => {
+      if (sizeNode.isConnected) sizeNode.textContent = formatSize(response?.sizeBytes);
+    }).catch(() => undefined);
+  }
   const details = node('div', 'details');
   details.append(node('div', 'title', item.title), info);
   row.append(details);
@@ -287,21 +312,34 @@ function mediaRow(item: PickedMedia, download: Download) {
   return row;
 }
 
+function pickerMediaKey(kind: PickedMedia['kind'], url: string) {
+  return `${kind}:${buildCanonicalMediaKey(url)}`;
+}
+
 async function capturedVideos(tabId: number | undefined): Promise<PickedMedia[]> {
   try {
     const request: RuntimeRequest = { type: 'GET_TAB_STATE', tabId: tabId ?? -1 };
     const state = await chrome.runtime.sendMessage<RuntimeRequest, TabStateResponse | undefined>(request);
     if (!state?.items || (tabId !== undefined && state.tabId !== tabId)) return [];
-    const videos: PickedMedia[] = [];
+    const streams = new Map<string, PickedMedia>();
     for (const item of state.items) {
       for (const variant of item.variants) {
-        const url = httpUrl(variant.url);
-        if (!url || variant.isBlob) continue;
-        if (item.kind !== 'video' && classifyMediaKind(url, variant.mimeType) !== 'video') continue;
-        videos.push({ url, kind: 'video', title: item.title || 'video', resolution: deriveVariantLabel(variant) });
+        const source = httpUrl(variant.url);
+        if (!source || variant.isBlob) continue;
+        const url = stripByteRangeParams(source);
+        let kind = item.kind === 'video' || item.kind === 'audio' ? item.kind : classifyMediaKind(url, variant.mimeType);
+        if (/^audio\/mp4\b/i.test(variant.mimeType ?? '')) kind = 'audio';
+        if (kind !== 'video' && kind !== 'audio') continue;
+        const key = pickerMediaKey(kind, url);
+        const previous = streams.get(key);
+        if (previous && (previous.sizeBytes ?? -1) >= (variant.sizeBytes ?? -1)) continue;
+        streams.set(key, { url, kind, title: item.title || kind, resolution: deriveVariantLabel(variant), sizeBytes: variant.sizeBytes });
       }
     }
-    return videos;
+    return [...streams.values()].sort((a, b) => {
+      if (a.kind !== b.kind) return a.kind === 'video' ? -1 : 1;
+      return (b.sizeBytes ?? -1) - (a.sizeBytes ?? -1);
+    });
   } catch {
     return [];
   }
@@ -313,7 +351,7 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
   let needsStreams = false;
   function add(item: PickedMedia) {
     if (item.url) {
-      const key = buildCanonicalMediaKey(item.url);
+      const key = pickerMediaKey(item.kind, item.url);
       if (seen.has(key)) return false;
       seen.add(key);
     }
@@ -330,15 +368,14 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
   }
   if (!list.childElementCount) list.append(node('p', 'hint', 'No photos or videos here. Pick a different element.'));
   if (needsStreams) {
-    const hint = node('p', 'hint', 'Looking for video streams in this tab…');
+    const hint = node('p', 'hint', 'Looking for video/audio streams in this tab…');
     hint.setAttribute('role', 'status');
     list.append(hint);
-    void capturedVideos(tabId).then(videos => {
+    void capturedVideos(tabId).then(streams => {
       if (!list.isConnected) return;
-      const count = list.childElementCount;
-      for (const video of videos) add(video);
-      hint.textContent = list.childElementCount > count
-        ? 'Detected videos and streams in this tab'
+      for (const stream of streams) add(stream);
+      hint.textContent = streams.length
+        ? 'Captured video/audio streams from this tab'
         : 'Detected blob/stream video — check detected streams in the Popup or Side Panel.';
     });
   }

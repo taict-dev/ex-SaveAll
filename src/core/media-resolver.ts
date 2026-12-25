@@ -7,31 +7,55 @@ const extensions: Record<MediaKind, RegExp> = {
   image: /\.(?:jpe?g|png|webp|avif|gif|svg|bmp|tiff?)$/i,
   file: /\.(?:pdf|zip|rar|7z|docx?|xlsx?|pptx?|csv)$/i,
 };
+const mediaKinds = Object.keys(extensions) as MediaKind[];
 
 function mimeBase(mimeType = ''): string {
   return mimeType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
 }
 
+export function stripByteRangeParams(rawUrl: string): string {
+  if (!rawUrl.includes('bytestart') && !rawUrl.includes('byteend')) return rawUrl;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return rawUrl;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return rawUrl;
+  if (!/(?:^|\.)(?:fbcdn\.net|fbsbx\.com)$/.test(parsed.hostname)) return rawUrl;
+
+  // Reserializing URLSearchParams can change the encoding of signed values.
+  const query = parsed.search.slice(1);
+  const retained = query.split('&').filter(part => !/^(?:bytestart|byteend)(?:=|$)/.test(part)).join('&');
+  if (retained === query) return rawUrl;
+  parsed.search = retained;
+  return parsed.href;
+}
+
 export function classifyMediaKind(url: string, mimeType?: string, hint?: MediaKind): MediaKind | null {
+  const mime = mimeBase(mimeType);
+  if (/^(?:application|audio)\/(?:vnd\.apple\.mpegurl|x-mpegurl|mpegurl|dash\+xml)$/.test(mime)) return 'video';
+  if (mime.startsWith('audio/')) return 'audio';
+  if (mime.startsWith('video/')) return 'video';
   if (hint) return hint;
   const path = url.split(/[?#]/, 1)[0]?.replace(/\/+$/, '') ?? '';
-  for (const kind of Object.keys(extensions) as MediaKind[]) {
+  for (const kind of mediaKinds) {
     if (extensions[kind].test(path)) return kind;
   }
   if (/\.(?:html?|[cm]?js|css|woff2?|ttf|otf|eot)$|\/(?:beacon|pixel|collect)(?:[./]|$)/i.test(path)) return null;
 
-  const mime = mimeBase(mimeType);
-  if (/^(?:application|audio)\/(?:vnd\.apple\.mpegurl|x-mpegurl|mpegurl|dash\+xml)$/.test(mime)) return 'video';
-  if (mime.startsWith('video/')) return 'video';
   if (mime.startsWith('image/')) return 'image';
-  if (mime.startsWith('audio/') || mime === 'application/ogg') return 'audio';
+  if (mime === 'application/ogg') return 'audio';
+  const fbcdn = /^https?:\/\/(?:[\w-]+\.)+fbcdn\.net(?::\d+)?\//i.test(path);
+  if (fbcdn && (/\/o1\/v\/|\/v\/.*\.mp4/i.test(path) || /^https?:\/\/video\./i.test(path))) return 'video';
   if (mime === 'text/csv' || /^application\/(?:pdf|zip|x-zip-compressed|x-rar-compressed|vnd\.rar|x-7z-compressed|octet-stream|msword|vnd\.ms-(?:excel|powerpoint)|vnd\.openxmlformats-officedocument\..+)$/.test(mime)) return 'file';
   return null;
 }
 
-export function parseContentLength(headers?: Array<{ name: string; value?: string }>): { sizeBytes?: number; sizeStatus: SizeStatus } {
+export function parseContentLength(headers?: Array<{ name: string; value?: string }>, partial = false): { sizeBytes?: number; sizeStatus: SizeStatus } {
   const total = headers?.find(header => header.name.toLowerCase() === 'content-range')?.value?.match(/bytes\s+(?:\d+-\d+|\*)\/(\d+)/i)?.[1];
-  const length = headers?.find(header => header.name.toLowerCase() === 'content-length')?.value?.trim();
+  // Content-Length on a partial response measures only the chunk.
+  const length = partial ? undefined : headers?.find(header => header.name.toLowerCase() === 'content-length')?.value?.trim();
   for (const value of [total, length]) {
     if (!value || !/^\d+$/.test(value)) continue;
     const sizeBytes = Number(value);
@@ -130,7 +154,7 @@ export function mergeCandidatesIntoState(
     if (item.tabId !== tabId || item.documentUrl !== documentUrl || !first) continue;
     const copy = { ...item, variants: item.variants.map(variant => ({ ...variant })) };
     items.push(copy);
-    byKey.set(buildCanonicalMediaKey(first.url), copy);
+    byKey.set(`${item.kind}:${buildCanonicalMediaKey(first.url)}`, copy);
   }
 
   for (const candidate of candidates) {
@@ -142,12 +166,19 @@ export function mergeCandidatesIntoState(
       continue;
     }
     if (parsed.protocol === 'data:' || parsed.protocol === 'javascript:') continue;
-    const url = parsed.href;
-    const key = buildCanonicalMediaKey(url);
+    let kind = classifyMediaKind(parsed.href, candidate.mimeType, candidate.kind);
+    const url = kind === 'video' || kind === 'audio' ? stripByteRangeParams(parsed.href) : parsed.href;
+    const canonicalUrl = buildCanonicalMediaKey(url);
+    if (!kind) {
+      const [match, other] = mediaKinds.filter(type =>
+        byKey.get(`${type}:${canonicalUrl}`)?.variants.some(entry => entry.url === url),
+      );
+      if (!match || other) continue;
+      kind = match;
+    }
+    const key = `${kind}:${canonicalUrl}`;
     let item = byKey.get(key);
     let variant = item?.variants.find(entry => entry.url === url);
-    const kind = classifyMediaKind(url, candidate.mimeType, candidate.kind);
-    if (!kind && !variant) continue;
     const title = candidate.title?.trim();
 
     if (!item) {
@@ -156,7 +187,7 @@ export function mergeCandidatesIntoState(
         id: crypto.randomUUID(),
         tabId,
         documentUrl,
-        kind: kind ?? 'file',
+        kind,
         title: title || defaultTitle(url),
         source: candidate.source,
         adapterId: adapter?.id ?? 'generic',
@@ -166,7 +197,6 @@ export function mergeCandidatesIntoState(
       byKey.set(key, item);
       items.push(item);
     } else {
-      if (kind && item.kind === 'file') item.kind = kind;
       if (title && item.title === defaultTitle(item.variants[0]?.url ?? url)) item.title = title;
     }
 

@@ -3,7 +3,7 @@ import { getRegisteredAdapters } from "../src/adapters/registry";
 import { getStoreHostPermissions } from "../src/config/build-target";
 import { DownloadManager } from "../src/core/download-manager";
 import { rewriteToMaxRes } from "../src/core/max-res-rewriter";
-import { classifyMediaKind, mergeCandidatesIntoState, parseContentLength, sanitizeFilename } from "../src/core/media-resolver";
+import { classifyMediaKind, mergeCandidatesIntoState, parseContentLength, sanitizeFilename, stripByteRangeParams } from "../src/core/media-resolver";
 import type { DownloadJob, ImageConvertOptions, MediaItem, MediaKind, MediaVariant, OffscreenRequest, RawMediaCandidate, RuntimeRequest, TabMediaState, TabStateResponse, ZipJobEntry } from "../src/core/types";
 
 const tabStorageKey = "downloadall_tabs_v1";
@@ -85,6 +85,50 @@ function jobResponse(job: DownloadJob | null) {
 function downloadFilename(item: MediaItem, variant: MediaVariant): string {
   const ext = new URL(variant.url).pathname.match(/\.[a-z0-9]{1,10}$/i)?.[0] ?? "";
   return sanitizeFilename(item.title.toLowerCase().endsWith(ext.toLowerCase()) ? item.title : item.title + ext);
+}
+
+function mediaSourceUrl(url: string, kind: MediaKind) {
+  return kind === "video" || kind === "audio" ? stripByteRangeParams(url) : url;
+}
+
+async function fetchProbe(url: string, init: RequestInit) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function responseSize(response?: Response) {
+  if (!response?.ok) return parseContentLength();
+  const contentType = response.headers.get("Content-Type")?.trim() ?? "";
+  if (/^(?:text\/|application\/(?:xhtml|json|xml\b|[\w.-]+\+json\b))/i.test(contentType)) return parseContentLength();
+  const headers = ["Content-Range", "Content-Length"].map(name => ({ name, value: response.headers.get(name) ?? "" }));
+  return parseContentLength(headers, response.status === 206);
+}
+
+async function probeMediaSize(rawUrl: string) {
+  let url: string;
+  try {
+    url = stripByteRangeParams(rawUrl);
+    const { protocol } = new URL(url);
+    if (protocol !== "http:" && protocol !== "https:") return { ok: false, error: "Only HTTP and HTTPS URLs are supported." };
+  } catch {
+    return { ok: false, error: "Invalid media URL." };
+  }
+
+  const head = await fetchProbe(url, { method: "HEAD" });
+  let size = responseSize(head);
+  if (size.sizeStatus !== "actual") {
+    const response = await fetchProbe(url, { method: "GET", headers: { Range: "bytes=0-0" } });
+    size = responseSize(response);
+    await response?.body?.cancel().catch(() => {});
+  }
+  return { ok: true, ...size };
 }
 
 export default defineBackground(() => {
@@ -293,7 +337,8 @@ export default defineBackground(() => {
   }
 
   async function quickDownload(request: QuickDownloadRequest, tabId: number) {
-    const pathname = new URL(request.url).pathname;
+    const sourceUrl = mediaSourceUrl(request.url, request.kind);
+    const pathname = new URL(sourceUrl).pathname;
     const title = request.title?.trim() || pathname.split("/").pop() || request.kind;
     const manifest = pathname.match(/\.(m3u8|mpd)$/i)?.[1]?.toLowerCase();
     if (manifest) {
@@ -301,13 +346,13 @@ export default defineBackground(() => {
         type: "DOWNLOAD_STREAM",
         tabId,
         streamKind: manifest === "m3u8" ? "hls" : "dash",
-        url: request.url,
+        url: sourceUrl,
         filename: title.replace(/\.(?:m3u8|mpd|mp4)$/i, "") + ".mp4",
       } as const;
       return downloadStream(stream);
     }
 
-    const url = request.kind === "image" ? rewriteToMaxRes(request.url).url : request.url;
+    const url = request.kind === "image" ? rewriteToMaxRes(sourceUrl).url : sourceUrl;
     const fallback = request.kind === "image" ? ".jpg" : request.kind === "audio" ? ".mp3" : ".mp4";
     const ext = new URL(url).pathname.match(/\.[a-z0-9]{1,10}$/i)?.[0] ?? fallback;
     const filename = sanitizeFilename(title.toLowerCase().endsWith(ext.toLowerCase()) ? title : title + ext);
@@ -323,7 +368,7 @@ export default defineBackground(() => {
 
   async function quickDownloadZip(request: QuickDownloadZipRequest) {
     const entries: ZipJobEntry[] = request.entries.map(({ url, filename, kind }) => ({
-      url: kind === "image" ? rewriteToMaxRes(url).url : url,
+      url: kind === "image" ? rewriteToMaxRes(url).url : mediaSourceUrl(url, kind),
       filename,
       ...(kind === "image" && request.convert && { convert: request.convert }),
     }));
@@ -373,7 +418,7 @@ export default defineBackground(() => {
 
   chrome.webRequest.onHeadersReceived.addListener(
     ({ tabId, url, type, initiator, responseHeaders, documentId, statusCode }) => {
-      if (tabId < 0 || statusCode >= 400) return undefined;
+      if (tabId < 0 || statusCode >= 300) return undefined;
       void tabsReady.then(() => {
         if (type === "main_frame") {
           if (documentId && documentId !== activeDocumentId.get(tabId)) {
@@ -386,13 +431,15 @@ export default defineBackground(() => {
 
         const contentType = responseHeaders?.find((entry) => entry.name.toLowerCase() === "content-type")?.value;
         const mimeType = contentType?.split(";", 1)[0]?.trim().toLowerCase();
-        if (classifyMediaKind(url, mimeType) === null) return;
+        const kind = classifyMediaKind(url, mimeType);
+        if (kind === null) return;
         if (type !== "main_frame" && !acceptDocument(tabId, documentId)) return;
+        const mediaUrl = mediaSourceUrl(url, kind);
         const candidate: RawMediaCandidate = {
-          url,
+          url: mediaUrl,
           source: "webRequest",
           ...(mimeType && { mimeType }),
-          ...parseContentLength(responseHeaders),
+          ...parseContentLength(responseHeaders, statusCode === 206 || mediaUrl !== url),
           ...(initiator && { referrer: initiator }),
         };
         mergeMedia(tabId, [candidate], type === "main_frame" ? url : undefined);
@@ -431,8 +478,12 @@ export default defineBackground(() => {
           return { ok: true };
         }));
       }
-      case "GET_TAB_STATE":
-        return respond(getTabState(request.tabId));
+      case "GET_TAB_STATE": {
+        const tabId = request.tabId >= 0 ? request.tabId : (sender.tab?.id ?? -1);
+        return respond(getTabState(tabId));
+      }
+      case "PROBE_MEDIA_SIZE":
+        return respond(probeMediaSize(request.url));
       case "CLEAR_TAB_MEDIA":
         return respond(tabsReady.then(() => {
           updateTab(request.tabId, emptyState(request.tabId, tabs.get(request.tabId)?.documentUrl));

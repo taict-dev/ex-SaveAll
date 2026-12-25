@@ -100,6 +100,7 @@ export type RuntimeRequest =
   | { type: 'START_PICKER' }
   | { type: 'STOP_PICKER' }
   | { type: 'GET_TAB_STATE'; tabId: number }
+  | { type: 'PROBE_MEDIA_SIZE'; url: string }
   | { type: 'CLEAR_TAB_MEDIA'; tabId: number }
   | { type: 'QUICK_DOWNLOAD'; url: string; kind: MediaKind; title?: string; referrer?: string }
   | { type: 'QUICK_DOWNLOAD_ZIP'; entries: Array<{ url: string; filename: string; kind: MediaKind }>; convert?: ImageConvertOptions }
