@@ -1,4 +1,5 @@
 import { defineContentScript } from 'wxt/utils/define-content-script';
+import { extractFacebookMediaFromText, isFacebookHost } from '../src/core/fb-extractor';
 import { rewriteToMaxRes } from '../src/core/max-res-rewriter';
 import { buildCanonicalMediaKey, classifyMediaKind, deriveVariantLabel, sanitizeFilename, stripByteRangeParams } from '../src/core/media-resolver';
 import type { MediaKind, RuntimeRequest } from '../src/core/types';
@@ -316,6 +317,24 @@ function pickerMediaKey(kind: PickedMedia['kind'], url: string) {
   return `${kind}:${buildCanonicalMediaKey(url)}`;
 }
 
+function scanFacebookPageScripts(): PickedMedia[] {
+  if (!isFacebookHost(location.href)) return [];
+  const streams: PickedMedia[] = [];
+  for (const script of document.querySelectorAll('script')) {
+    const text = script.textContent;
+    if (!text || text.length > 5_000_000 || !/playable_url|browser_native_|hd_src|sd_src|dash_manifest/.test(text)) continue;
+    for (const entry of extractFacebookMediaFromText(text)) {
+      streams.push({
+        url: entry.url,
+        kind: entry.kind,
+        title: 'Facebook ' + entry.label,
+        resolution: entry.width && entry.height ? `${entry.width}×${entry.height}` : entry.label,
+      });
+    }
+  }
+  return streams;
+}
+
 async function capturedVideos(tabId: number | undefined): Promise<PickedMedia[]> {
   try {
     const request: RuntimeRequest = { type: 'GET_TAB_STATE', tabId: tabId ?? -1 };
@@ -368,12 +387,15 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
   }
   if (!list.childElementCount) list.append(node('p', 'hint', 'No photos or videos here. Pick a different element.'));
   if (needsStreams) {
-    const hint = node('p', 'hint', 'Looking for video/audio streams in this tab…');
+    const extracted = scanFacebookPageScripts();
+    const hint = node('p', 'hint', extracted.length ? 'Extracted HD/SD/DASH streams from page' : 'Looking for video/audio streams in this tab…');
     hint.setAttribute('role', 'status');
     list.append(hint);
+    for (const stream of extracted) add(stream);
     void capturedVideos(tabId).then(streams => {
       if (!list.isConnected) return;
       for (const stream of streams) add(stream);
+      if (extracted.length) return;
       hint.textContent = streams.length
         ? 'Captured video/audio streams from this tab'
         : 'Detected blob/stream video — check detected streams in the Popup or Side Panel.';

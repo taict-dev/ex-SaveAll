@@ -1,8 +1,11 @@
 import { defineContentScript } from "wxt/utils/define-content-script";
+import { extractFacebookMediaFromText, isFacebookHost } from "../src/core/fb-extractor";
 import { classifyMediaKind, parseContentLength } from "../src/core/media-resolver";
 import type { MainHookMessage } from "../src/core/types";
 
 const installed = Symbol.for("downloadall.mainHookInstalled");
+const maxFacebookTextLength = 5_000_000;
+const emittedFacebookUrls = new Set<string>();
 
 function observe(action: () => void) {
   try {
@@ -27,6 +30,24 @@ function emit(payload: MainHookMessage["payload"]) {
   return true;
 }
 
+function emitFacebookMedia(text: string) {
+  if (text.length > maxFacebookTextLength) return;
+  for (const entry of extractFacebookMediaFromText(text)) {
+    if (emittedFacebookUrls.has(entry.url)) continue;
+    if (!emit({ url: entry.url, mimeType: entry.mimeType })) continue;
+    if (emittedFacebookUrls.size >= 256) emittedFacebookUrls.delete(emittedFacebookUrls.values().next().value!);
+    emittedFacebookUrls.add(entry.url);
+  }
+}
+
+function scanFacebookScripts() {
+  for (const script of document.querySelectorAll("script")) {
+    const text = script.textContent;
+    if (!text || text.length > maxFacebookTextLength || !/playable_url|browser_native_|hd_src|sd_src|dash_manifest/.test(text)) continue;
+    emitFacebookMedia(text);
+  }
+}
+
 function inspectResponse(url: string, contentType: string | null, contentLength: string | null, request?: RequestInfo | URL) {
   const mimeType = contentType?.split(";", 1)[0]?.trim().toLowerCase();
   const payload: MainHookMessage["payload"] = {
@@ -49,7 +70,11 @@ function hookFetch() {
       void pending
         .then((response) => {
           const { url, headers } = response;
-          inspectResponse(url, headers.get("content-type"), headers.get("content-length"), args[0]);
+          const contentType = headers.get("content-type");
+          inspectResponse(url, contentType, headers.get("content-length"), args[0]);
+          if (!/json|text|javascript/i.test(contentType ?? "") && !url.includes("/api/graphql")) return;
+          if (!isFacebookHost(url) && !isFacebookHost(location.href)) return;
+          return response.clone().text().then(emitFacebookMedia);
         })
         .catch(() => {});
     });
@@ -64,6 +89,12 @@ function hookXhr() {
 
   function inspect(this: XMLHttpRequest, event: Event) {
     if (event.type !== "load" && this.readyState !== XMLHttpRequest.HEADERS_RECEIVED) return;
+    if (event.type === "load") {
+      observe(() => {
+        if (this.responseType !== "" && this.responseType !== "text") return;
+        if (isFacebookHost(this.responseURL) || isFacebookHost(location.href)) emitFacebookMedia(this.responseText);
+      });
+    }
     const url = urls.get(this);
     if (url === undefined) return;
     observe(() => {
@@ -119,5 +150,13 @@ export default defineContentScript({
     observe(hookFetch);
     observe(hookXhr);
     observe(hookMediaSource);
+    observe(() => {
+      if (!isFacebookHost(location.href)) return;
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", () => observe(scanFacebookScripts), { once: true });
+      } else {
+        scanFacebookScripts();
+      }
+    });
   },
 });
