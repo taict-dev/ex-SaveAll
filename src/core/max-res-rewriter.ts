@@ -1,0 +1,57 @@
+export type MaxResRuleId = 'x' | 'pinterest' | 'reddit' | 'instagram' | 'facebook' | 'shopee';
+
+export function rewriteToMaxRes(rawUrl: string): { url: string; rewritten: boolean; rule?: MaxResRuleId } {
+  const unchanged = { url: rawUrl, rewritten: false };
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return unchanged;
+  }
+
+  const { protocol, hostname, pathname, href } = url;
+  if ((protocol !== 'https:' && protocol !== 'http:') || pathname.endsWith('/')) return unchanged;
+
+  let rule: MaxResRuleId;
+  if (hostname === 'pbs.twimg.com' && /^\/media\/[^/]+$/.test(pathname)) {
+    const suffix = /(?:[:+]|%3a|%2b)(orig|thumb|tiny|small|medium|large|\d+x\d+)$/i.exec(pathname);
+    const name = url.searchParams.get('name');
+    if (suffix?.[1].toLowerCase() === 'orig' && (name === null || name === 'orig')) return unchanged;
+    if (suffix) url.pathname = pathname.slice(0, suffix.index);
+    if (name !== 'orig') url.searchParams.set('name', 'orig');
+    rule = 'x';
+  } else if (hostname === 'i.pinimg.com') {
+    url.pathname = pathname.replace(/^\/\d+x\d*(?:_RS)?\//i, '/originals/');
+    rule = 'pinterest';
+  } else if (hostname === 'preview.redd.it') {
+    url.hostname = 'i.redd.it';
+    url.search = '';
+    rule = 'reddit';
+  } else if (hostname.endsWith('.cdninstagram.com') || hostname.endsWith('.fbcdn.net')) {
+    url.pathname = pathname.replace(/\/[sp]\d+x\d+(?=\/)/g, '');
+    const facebookHost = hostname.startsWith('scontent') && hostname.endsWith('.fbcdn.net');
+    const instagramPath = /\/(?:t51\.|instagram\/)/i.test(pathname) || url.searchParams.has('ig_cache_key');
+    rule = facebookHost && !instagramPath ? 'facebook' : 'instagram';
+  } else if (pathname.startsWith('/file/') && (/^cf\.shopee\.(?:(?:co|com)\.)?[a-z]{2,3}$/.test(hostname) || /^down-[a-z0-9-]+\.img\.susercontent\.com$/.test(hostname))) {
+    url.pathname = pathname.replace(/@resize_[^/]+$/i, '').replace(/_tn$/i, '');
+    rule = 'shopee';
+  } else {
+    return unchanged;
+  }
+
+  if (url.href === href || url.pathname.endsWith('/')) return unchanged;
+  return { url: url.href, rewritten: true, rule };
+}
+
+export function selectImageFallback(
+  original: { url: string; width?: number; height?: number },
+  candidate: { url: string; ok: boolean; width?: number; height?: number },
+): string {
+  if (!candidate.ok) return original.url;
+  if (
+    original.width !== undefined && original.height !== undefined &&
+    candidate.width !== undefined && candidate.height !== undefined &&
+    candidate.width * candidate.height < original.width * original.height
+  ) return original.url;
+  return candidate.url;
+}

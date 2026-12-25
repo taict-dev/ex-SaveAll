@@ -63,6 +63,7 @@ function scan(element: Element, add: (candidate: Omit<RawMediaCandidate, "source
 export default defineContentScript({
   matches: [],
   world: "ISOLATED",
+  runAt: "document_start",
   main() {
     const seen = new Set<string>();
     const pending = new Map<string, RawMediaCandidate>();
@@ -147,12 +148,30 @@ export default defineContentScript({
       }
       if (roots.size) schedule();
     });
-    observer.observe(document, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["src", "srcset", "poster", "href", "download", "type"],
-    });
-    document.querySelectorAll(selector).forEach(inspect);
+
+    function observeRoot(root: Element) {
+      observer.observe(root, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["src", "srcset", "poster", "href", "download", "type"],
+      });
+    }
+
+    const initialRoot = document.documentElement;
+    if (initialRoot) observeRoot(initialRoot);
+
+    function scanDocument() {
+      const root = document.documentElement;
+      if (!root) return;
+      if (root !== initialRoot) observeRoot(root);
+      root.querySelectorAll(selector).forEach(inspect);
+    }
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", scanDocument, { once: true });
+    } else {
+      scanDocument();
+    }
   },
 });

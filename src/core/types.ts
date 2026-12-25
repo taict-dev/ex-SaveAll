@@ -71,11 +71,34 @@ export interface MainHookMessage {
   payload: Omit<RawMediaCandidate, 'source'>;
 }
 
+export type ImageOutputFormat = 'png' | 'jpeg' | 'webp';
+
+export interface ImageConvertOptions {
+  format: ImageOutputFormat;
+  maxWidth?: number;
+  maxHeight?: number;
+  quality?: number;
+}
+
+export interface ZipJobEntry {
+  url: string;
+  filename: string;
+  convert?: ImageConvertOptions;
+}
+
+export type OffscreenRequest =
+  | { target: 'offscreen'; type: 'CONVERT_IMAGE'; jobId: string; url: string; options: ImageConvertOptions }
+  | { target: 'offscreen'; type: 'BUILD_ZIP'; jobId: string; entries: ZipJobEntry[] }
+  | { target: 'offscreen'; type: 'REVOKE_BLOB'; jobId: string }
+  | { target: 'offscreen'; type: 'LIST_BLOBS' };
+
 export type RuntimeRequest =
   | { type: 'MEDIA_DISCOVERED'; documentUrl: string; candidates: RawMediaCandidate[] }
   | { type: 'GET_TAB_STATE'; tabId: number }
   | { type: 'CLEAR_TAB_MEDIA'; tabId: number }
   | { type: 'START_DOWNLOAD'; tabId: number; mediaId: string; variantId: string; filename?: string; referrer?: string }
+  | { type: 'CONVERT_AND_DOWNLOAD_IMAGE'; tabId: number; mediaId: string; variantId: string; options: ImageConvertOptions; filename?: string }
+  | { type: 'DOWNLOAD_BATCH_ZIP'; tabId: number; mediaIds: string[]; template?: string; convert?: ImageConvertOptions }
   | { type: 'CANCEL_DOWNLOAD'; jobId: string }
   | { type: 'RETRY_DOWNLOAD'; jobId: string }
   | { type: 'STATE_UPDATED'; tabId: number };

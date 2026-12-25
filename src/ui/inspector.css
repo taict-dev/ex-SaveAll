@@ -71,7 +71,7 @@ button:enabled:hover, select:hover { background: var(--subtle); }
 button:disabled { opacity: .55; cursor: default; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-.toolbar, .line, .details, .filters, .filters button, h2 {
+.toolbar, .line, .details, .filters, .filters button, .batch, .batch label, .batch button, h2 {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -109,6 +109,28 @@ h1 {
 
 .filters button:focus-visible { outline-offset: -2px; }
 .filters [aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
+
+.batch {
+  flex: none;
+  flex-wrap: wrap;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.batch label { margin-right: auto; min-height: 30px; cursor: pointer; }
+.batch select, .batch .download { padding-inline: 6px; }
+
+input[type="checkbox"] {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+input[type="checkbox"]:disabled { cursor: default; }
 
 .badge, .count {
   flex: none;

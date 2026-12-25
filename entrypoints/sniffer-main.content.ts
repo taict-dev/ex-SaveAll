@@ -112,6 +112,7 @@ function hookMediaSource() {
 export default defineContentScript({
   matches: [],
   world: "MAIN",
+  runAt: "document_start",
   main() {
     if (Reflect.has(window, installed)) return;
     if (!Reflect.defineProperty(window, installed, { value: true })) return;

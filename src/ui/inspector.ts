@@ -9,6 +9,7 @@ const filters: readonly [Filter, string][] = [
   ["audio", "Audio"],
   ["file", "File"],
 ];
+const batchFormats = { original: "Original", png: "PNG", jpeg: "JPG" };
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -21,6 +22,13 @@ function button(label: string, onClick: (control: HTMLButtonElement) => void, cl
   const node = element("button", className, label);
   node.type = "button";
   node.addEventListener("click", () => onClick(node));
+  return node;
+}
+
+function checkbox(onChange: (checked: boolean) => void): HTMLInputElement {
+  const node = element("input");
+  node.type = "checkbox";
+  node.addEventListener("change", () => onChange(node.checked));
   return node;
 }
 
@@ -75,13 +83,14 @@ function showDetails(node: HTMLElement, variant?: MediaVariant): void {
   node.append(element("span", `badge ${status}`, label));
 }
 
-function mediaRow(item: MediaItem, selected: Map<string, string>, start: (button: HTMLButtonElement, variant: MediaVariant) => void): HTMLElement {
+function mediaRow(item: MediaItem, selected: Map<string, string>, check: HTMLInputElement, start: (button: HTMLButtonElement, variant: MediaVariant) => void): HTMLElement {
   const row = element("article");
   const line = element("div", "line");
   const variants = item.variants;
   let variant = variants.find((choice) => choice.id === selected.get(item.id)) ?? variants[0];
   const name = item.title || variant?.url || capitalize(item.kind);
-  line.append(element("span", `badge ${item.kind}`, capitalize(item.kind)), title(name));
+  check.setAttribute("aria-label", `Select ${name} for ZIP`);
+  line.append(check, element("span", `badge ${item.kind}`, capitalize(item.kind)), title(name));
 
   const details = element("div", "details");
   showDetails(details, variant);
@@ -163,6 +172,9 @@ export function mountInspector(root: HTMLElement, mode: "popup" | "sidepanel"): 
   let items: readonly MediaItem[] = [];
   let renderedItems = "";
   const selected = new Map<string, string>();
+  const selectedMediaIds = new Set<string>();
+  const visibleChecks = new Map<string, HTMLInputElement>();
+  let batchPending = false;
   const counts = new Map<Filter, HTMLElement>();
   const toolbar = element("header", "toolbar");
   const refresh = button("Refresh", () => void loadActiveTab());
@@ -190,6 +202,38 @@ export function mountInspector(root: HTMLElement, mode: "popup" | "sidepanel"): 
     tabs.append(tab);
   }
 
+  const batch = element("div", "batch");
+  const selectAll = checkbox(checked => {
+    for (const id of visibleChecks.keys()) setSelected(id, checked);
+    updateBatch();
+  });
+  selectAll.disabled = true;
+  const allLabel = element("label");
+  allLabel.append(selectAll, "Select All");
+  allLabel.title = "Select or deselect visible items";
+  const formatSelect = element("select");
+  formatSelect.setAttribute("aria-label", "ZIP image format");
+  for (const [value, label] of Object.entries(batchFormats)) {
+    const option = element("option", "", label);
+    option.value = value;
+    formatSelect.append(option);
+  }
+  const batchCount = element("span", "count", "0");
+  batchCount.title = "Selected across all filters";
+  const downloadZip = button("Download ZIP", control => {
+    if (tabId === undefined || !selectedMediaIds.size) return;
+    const format = formatSelect.value as keyof typeof batchFormats;
+    void run(control, {
+      type: "DOWNLOAD_BATCH_ZIP",
+      tabId,
+      mediaIds: [...selectedMediaIds],
+      convert: format === "original" ? undefined : { format },
+    });
+  }, "download");
+  downloadZip.disabled = true;
+  downloadZip.append(" ", batchCount);
+  batch.append(allLabel, formatSelect, downloadZip);
+
   const notice = element("p", "notice");
   notice.setAttribute("role", "alert");
   notice.hidden = true;
@@ -205,7 +249,26 @@ export function mountInspector(root: HTMLElement, mode: "popup" | "sidepanel"): 
   const jobRows: ReturnType<typeof jobRow>[] = [];
   downloads.append(heading, jobs);
   root.classList.add("inspector", mode);
-  root.replaceChildren(toolbar, tabs, notice, media, downloads);
+  root.replaceChildren(toolbar, tabs, batch, notice, media, downloads);
+
+  function setSelected(id: string, checked: boolean): void {
+    if (checked) selectedMediaIds.add(id);
+    else selectedMediaIds.delete(id);
+  }
+
+  function updateBatch(): void {
+    let checked = 0;
+    for (const [id, check] of visibleChecks) {
+      const included = selectedMediaIds.has(id);
+      if (check.checked !== included) check.checked = included;
+      if (included) checked++;
+    }
+    selectAll.disabled = !visibleChecks.size;
+    selectAll.checked = checked > 0 && checked === visibleChecks.size;
+    selectAll.indeterminate = checked > 0 && checked < visibleChecks.size;
+    batchCount.textContent = String(selectedMediaIds.size);
+    downloadZip.disabled = batchPending || !selectedMediaIds.size;
+  }
 
   function renderMedia(): void {
     const id = tabId;
@@ -216,14 +279,24 @@ export function mountInspector(root: HTMLElement, mode: "popup" | "sidepanel"): 
     }
     clear.disabled = !items.length;
     const visible = items.filter(item => filter === "all" || item.kind === filter);
+    visibleChecks.clear();
     if (!visible.length || id === undefined) {
       const empty = items.length ? "No matches for this filter." : "No media detected yet on this tab.";
       media.replaceChildren(element("p", "empty", empty));
+      updateBatch();
       return;
     }
-    media.replaceChildren(...visible.map(item => mediaRow(item, selected, (control, variant) => {
-      void run(control, { type: "START_DOWNLOAD", tabId: id, mediaId: item.id, variantId: variant.id });
-    })));
+    media.replaceChildren(...visible.map(item => {
+      const check = checkbox(checked => {
+        setSelected(item.id, checked);
+        updateBatch();
+      });
+      visibleChecks.set(item.id, check);
+      return mediaRow(item, selected, check, (control, variant) => {
+        void run(control, { type: "START_DOWNLOAD", tabId: id, mediaId: item.id, variantId: variant.id });
+      });
+    }));
+    updateBatch();
   }
 
   function renderDownloads(list: readonly DownloadJob[]): void {
@@ -256,17 +329,27 @@ export function mountInspector(root: HTMLElement, mode: "popup" | "sidepanel"): 
 
   async function run(control: HTMLButtonElement, request: RuntimeRequest): Promise<void> {
     const id = tabId;
+    if (control === downloadZip) batchPending = true;
     control.disabled = true;
     notice.hidden = true;
     try {
       const response: unknown = await chrome.runtime.sendMessage(request);
       if (id !== tabId) return;
       checkResponse(response);
+      if (request.type === "CLEAR_TAB_MEDIA") {
+        selectedMediaIds.clear();
+        updateBatch();
+      }
       if (id !== undefined) await loadState(id);
     } catch (error) {
       if (id === tabId) showError(error, "action");
     } finally {
-      control.disabled = control === clear && !items.length;
+      if (control === downloadZip) {
+        batchPending = false;
+        updateBatch();
+      } else {
+        control.disabled = control === clear && !items.length;
+      }
     }
   }
 
@@ -283,6 +366,12 @@ export function mountInspector(root: HTMLElement, mode: "popup" | "sidepanel"): 
       if (next !== renderedItems) {
         items = state.items;
         if (!items.length) selected.clear();
+        if (selectedMediaIds.size) {
+          const ids = new Set(items.map(item => item.id));
+          for (const mediaId of selectedMediaIds) {
+            if (!ids.has(mediaId)) selectedMediaIds.delete(mediaId);
+          }
+        }
         renderMedia();
         renderedItems = next;
       }
@@ -303,6 +392,7 @@ export function mountInspector(root: HTMLElement, mode: "popup" | "sidepanel"): 
         tabId = tab?.id;
         windowId = tab?.windowId;
         selected.clear();
+        selectedMediaIds.clear();
         items = [];
         renderedItems = "";
         renderMedia();

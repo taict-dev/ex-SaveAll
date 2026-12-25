@@ -2,12 +2,68 @@ import { defineBackground } from "wxt/utils/define-background";
 import { getRegisteredAdapters } from "../src/adapters/registry";
 import { getContentScriptMatches } from "../src/config/build-target";
 import { DownloadManager } from "../src/core/download-manager";
+import { rewriteToMaxRes } from "../src/core/max-res-rewriter";
 import { classifyMediaKind, mergeCandidatesIntoState, parseContentLength, sanitizeFilename } from "../src/core/media-resolver";
-import type { DownloadJob, MediaItem, MediaVariant, RawMediaCandidate, RuntimeRequest, TabMediaState, TabStateResponse } from "../src/core/types";
+import type { DownloadJob, MediaItem, MediaVariant, OffscreenRequest, RawMediaCandidate, RuntimeRequest, TabMediaState, TabStateResponse, ZipJobEntry } from "../src/core/types";
 
 const tabStorageKey = "downloadall_tabs_v1";
 const maxTabItems = 200;
 type SavedTab = TabMediaState & { documentId?: string; previousDocumentId?: string };
+type BlobRequest = Extract<OffscreenRequest, { type: "CONVERT_IMAGE" | "BUILD_ZIP" }>;
+type BlobResult = { blobUrl: string; sizeBytes: number } & (
+  | { width: number; height: number; mimeType: string }
+  | { entryCount: number; failedUrls: string[] }
+);
+
+const offscreenUrl = "offscreen.html";
+let creatingOffscreen: Promise<void> | undefined;
+
+async function hasOffscreenDocument(): Promise<boolean> {
+  const contexts = await chrome.runtime.getContexts({
+    contextTypes: ["OFFSCREEN_DOCUMENT" as chrome.runtime.ContextType],
+    documentUrls: [chrome.runtime.getURL(offscreenUrl)],
+  });
+  return contexts.length > 0;
+}
+
+function ensureOffscreenDocument(): Promise<void> {
+  creatingOffscreen ??= (async () => {
+    if (await hasOffscreenDocument()) return;
+    await chrome.offscreen.createDocument({
+      url: offscreenUrl,
+      reasons: ["BLOBS" as chrome.offscreen.Reason],
+      justification: "Convert images and build ZIP archives locally.",
+    });
+  })().finally(() => {
+    creatingOffscreen = undefined;
+  });
+  return creatingOffscreen;
+}
+
+async function sendOffscreen<T extends object>(request: OffscreenRequest) {
+  const response: ({ ok: true } & T) | { ok: false; error: string } | undefined = await chrome.runtime.sendMessage(request);
+  if (!response?.ok) throw new Error(response?.error ?? "The offscreen document did not respond.");
+  return response;
+}
+
+function blobStorageKey(jobId: string): string {
+  return "downloadall_blob_" + jobId;
+}
+
+async function revokeBlob(jobId: string): Promise<void> {
+  await sendOffscreen({ target: "offscreen", type: "REVOKE_BLOB", jobId });
+  await chrome.storage.session.remove(blobStorageKey(jobId));
+}
+
+function reportBlobError(error: unknown): void {
+  console.error("[DownloadAll] Blob tracking failed", error);
+}
+
+function batchVariant(item: MediaItem, first: MediaVariant): MediaVariant {
+  if (item.kind !== "image" || item.variants.length < 2) return first;
+  const candidate: unknown = rewriteToMaxRes(first.url);
+  return item.variants.find((variant) => variant.url === candidate) ?? first;
+}
 
 function emptyState(tabId: number, documentUrl = ""): TabMediaState {
   return { tabId, documentUrl, items: [] };
@@ -37,6 +93,55 @@ export default defineBackground(() => {
   const manager = new DownloadManager();
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let saving = Promise.resolve();
+
+  const blobDownloads = new Map<number, string>();
+
+  async function finishBlobDownload(downloadId: number): Promise<void> {
+    const jobId = blobDownloads.get(downloadId);
+    if (!jobId) return;
+    blobDownloads.delete(downloadId);
+    await revokeBlob(jobId);
+  }
+
+  async function trackBlobDownload(downloadId: number, jobId: string): Promise<void> {
+    blobDownloads.set(downloadId, jobId);
+    // A small download can finish before the download promise resolves.
+    const [download] = await chrome.downloads.search({ id: downloadId });
+    if (download?.state !== "in_progress") await finishBlobDownload(downloadId);
+  }
+
+  async function recoverBlobDownloads(): Promise<void> {
+    if (!await hasOffscreenDocument()) return;
+    const { jobIds } = await sendOffscreen<{ jobIds: string[] }>({ target: "offscreen", type: "LIST_BLOBS" });
+    if (!jobIds.length) return;
+    const saved = await chrome.storage.session.get(jobIds.map(blobStorageKey));
+    for (const jobId of jobIds) {
+      const downloadId: unknown = saved[blobStorageKey(jobId)];
+      if (typeof downloadId === "number") await trackBlobDownload(downloadId, jobId).catch(reportBlobError);
+      else await revokeBlob(jobId).catch(reportBlobError);
+    }
+  }
+
+  const blobsReady = recoverBlobDownloads().catch(reportBlobError);
+
+  async function downloadBlob(request: BlobRequest, filename: string) {
+    await blobsReady;
+    await ensureOffscreenDocument();
+    const { jobId } = request;
+    let downloadId: number;
+    let result: BlobResult;
+    try {
+      result = await sendOffscreen<BlobResult>(request);
+      downloadId = await chrome.downloads.download({ url: result.blobUrl, filename, conflictAction: "uniquify" });
+    } catch (error) {
+      await revokeBlob(jobId).catch(reportBlobError);
+      throw error;
+    }
+    await chrome.storage.session.set({ [blobStorageKey(jobId)]: downloadId }).catch(reportBlobError);
+    await trackBlobDownload(downloadId, jobId).catch(reportBlobError);
+    const { blobUrl: _, ...details } = result;
+    return { ...details, ok: true, jobId, downloadId };
+  }
 
   const tabsReady = chrome.storage.session.get(tabStorageKey).then((storage) => {
     const entries: unknown = storage[tabStorageKey];
@@ -134,6 +239,46 @@ export default defineBackground(() => {
     }));
   }
 
+  async function convertAndDownloadImage(request: Extract<RuntimeRequest, { type: "CONVERT_AND_DOWNLOAD_IMAGE" }>) {
+    await tabsReady;
+    const item = tabs.get(request.tabId)?.items.find((entry) => entry.id === request.mediaId);
+    const variant = item?.variants.find((entry) => entry.id === request.variantId);
+    if (item?.kind !== "image" || !variant) throw new Error("The selected image is no longer available.");
+
+    const filename = request.filename || downloadFilename(item, variant);
+    return downloadBlob({
+      target: "offscreen",
+      type: "CONVERT_IMAGE",
+      jobId: crypto.randomUUID(),
+      url: variant.url,
+      options: request.options,
+    }, sanitizeFilename(filename.replace(/\.[a-z0-9]{1,10}$/i, "") + "." + request.options.format));
+  }
+
+  async function downloadBatchZip(request: Extract<RuntimeRequest, { type: "DOWNLOAD_BATCH_ZIP" }>) {
+    await tabsReady;
+    const items = tabs.get(request.tabId)?.items;
+    const entries: ZipJobEntry[] = [];
+    for (const mediaId of request.mediaIds) {
+      const item = items?.find((entry) => entry.id === mediaId);
+      const first = item?.variants[0];
+      if (!item || !first) continue;
+      const variant = batchVariant(item, first);
+      entries.push({
+        url: variant.url,
+        filename: downloadFilename(item, variant),
+        ...(item.kind === "image" && request.convert && { convert: request.convert }),
+      });
+    }
+    if (!entries.length) throw new Error("No selected media is available.");
+    return downloadBlob({
+      target: "offscreen",
+      type: "BUILD_ZIP",
+      jobId: crypto.randomUUID(),
+      entries,
+    }, sanitizeFilename((request.template?.trim() || "DownloadAll").replace(/\.zip$/i, "") + ".zip"));
+  }
+
   console.info("[DownloadAll] Service worker initialized", __BUILD_TARGET__);
   recoverJobs();
 
@@ -199,6 +344,9 @@ export default defineBackground(() => {
   );
 
   chrome.downloads.onChanged.addListener((delta) => {
+    if (delta.state?.current === "complete" || delta.state?.current === "interrupted" || delta.error?.current) {
+      void finishBlobDownload(delta.id).catch(reportBlobError);
+    }
     void manager.handleDownloadDelta(delta)
       .then(jobResponse)
       .catch((error: unknown) => console.error("[DownloadAll] Download update failed", error));
@@ -230,6 +378,10 @@ export default defineBackground(() => {
         }));
       case "START_DOWNLOAD":
         return respond(startDownload(request));
+      case "CONVERT_AND_DOWNLOAD_IMAGE":
+        return respond(convertAndDownloadImage(request));
+      case "DOWNLOAD_BATCH_ZIP":
+        return respond(downloadBatchZip(request));
       case "CANCEL_DOWNLOAD":
         return respond(manager.cancelDownload(request.jobId).then(jobResponse));
       case "RETRY_DOWNLOAD":

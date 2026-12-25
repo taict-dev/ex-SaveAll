@@ -3,6 +3,7 @@ import type { DownloadJob } from './types';
 
 const storageKey = 'downloadall_jobs_v1';
 const maxRuleId = 0x7fffffff;
+const MAX_TERMINAL_JOBS = 100;
 let ruleCounter = Date.now() % maxRuleId;
 
 interface DownloadParams {
@@ -29,6 +30,11 @@ async function readJobs(): Promise<StoredJob[]> {
 }
 
 async function saveJobs(jobs: StoredJob[]): Promise<void> {
+  const terminal = jobs.filter(job => !isActive(job));
+  if (terminal.length > MAX_TERMINAL_JOBS) {
+    terminal.sort((a, b) => b.updatedAt - a.updatedAt);
+    jobs = [...jobs.filter(isActive), ...terminal.slice(0, MAX_TERMINAL_JOBS)];
+  }
   await chrome.storage.session.set({ [storageKey]: jobs });
 }
 
@@ -204,9 +210,24 @@ export class DownloadManager {
       const job = jobs.find(entry => entry.id === jobId);
       if (!job) return null;
       if (!isActive(job)) return job;
-      if (job.downloadId !== undefined) await chrome.downloads.cancel(job.downloadId);
+      let download: chrome.downloads.DownloadItem | undefined;
+      if (job.downloadId !== undefined) {
+        let cancelError: unknown;
+        try {
+          await chrome.downloads.cancel(job.downloadId);
+        } catch (error) {
+          cancelError = error;
+        }
+        [download] = await chrome.downloads.search({ id: job.downloadId }).catch(() => []);
+        if (cancelError && (!download || download.state === 'in_progress')) throw cancelError;
+      }
+      if (download?.state === 'complete') {
+        updateProgress(job, download.bytesReceived, download.totalBytes);
+        updateStatus(job, download.state);
+      } else {
+        job.status = 'cancelled';
+      }
       await removeRule(job, jobs);
-      job.status = 'cancelled';
       job.updatedAt = Date.now();
       await saveJobs(jobs);
       return job;
