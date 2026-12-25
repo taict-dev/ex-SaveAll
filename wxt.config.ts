@@ -33,7 +33,7 @@ export default defineConfig({
     },
   },
   manifest: {
-    name: isFullTarget(target) ? 'DownloadAll (Full)' : 'DownloadAll',
+    name: isFullTarget(target) ? 'SaveAll (Full)' : 'SaveAll',
     description: 'All-in-One Creator Media Grabber',
     permissions: ['activeTab', 'storage', 'downloads', 'declarativeNetRequest', 'offscreen', 'sidePanel', 'webRequest'],
     host_permissions: isFullTarget(target) ? ['http://*/*', 'https://*/*'] : getStoreHostPermissions(),

@@ -262,7 +262,7 @@ export class DownloadManager {
         try {
           await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: removedRuleIds });
         } catch (error) {
-          console.error('[DownloadAll] Rule cleanup failed', error);
+          console.error('[SaveAll] Rule cleanup failed', error);
           removedRuleIds.length = 0;
         }
       }

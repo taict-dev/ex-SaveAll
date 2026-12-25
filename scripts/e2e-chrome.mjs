@@ -166,7 +166,7 @@ async function json(endpoint) {
 
 async function findExtension(cdp, endpoint) {
   const workers = new Map();
-  return until('activated DownloadAll background.js', async () => {
+  return until('activated SaveAll background.js', async () => {
     const targets = await json(endpoint + '/json/list');
     for (const { type, id, url } of targets) {
       if (type !== 'service_worker' || !/^chrome-extension:\/\/[a-p]{32}\/background\.js$/.test(url)) continue;
@@ -174,7 +174,7 @@ async function findExtension(cdp, endpoint) {
       const worker = workers.get(id);
       const info = await worker.evaluate(() => {
         const active = self.registration.active;
-        if (active?.state !== 'activated' || chrome.runtime.getManifest().name !== 'DownloadAll') return null;
+        if (active?.state !== 'activated' || chrome.runtime.getManifest().name !== 'SaveAll') return null;
         return { id: chrome.runtime.id, url: active.scriptURL };
       });
       if (!info) continue;
@@ -196,7 +196,7 @@ async function verifyPopup(page) {
     return { heading: heading?.checkVisibility() ? heading.innerText.trim() : '' };
   }));
   assert.equal(view.error, undefined, view.error);
-  assert.equal(view.heading, 'DownloadAll', 'Missing visible DownloadAll heading');
+  assert.equal(view.heading, 'SaveAll', 'Missing visible SaveAll heading');
   assert.deepEqual(page.errors, [], page.errors[0]);
 }
 
@@ -261,7 +261,7 @@ async function readBlob(request) {
 }
 
 async function exercise(cdp, endpoint, local) {
-  const popupUrl = await check('DownloadAll background.js activated', () => findExtension(cdp, endpoint));
+  const popupUrl = await check('SaveAll background.js activated', () => findExtension(cdp, endpoint));
   if (!popupUrl) return;
   await check('Two local media tabs', async () => {
     for (const page of pages) {
@@ -272,7 +272,7 @@ async function exercise(cdp, endpoint, local) {
   });
   const popup = await check('Open popup.html', () => cdp.open(popupUrl));
   if (!popup) return;
-  await check('DownloadAll heading without errors', () => verifyPopup(popup));
+  await check('SaveAll heading without errors', () => verifyPopup(popup));
   await check('Independent GET_TAB_STATE results', () => verifyTabs(popup));
   const sample = local + '/sample.png';
   await check('Offscreen document', () => popup.evaluate(prepareOffscreen));
@@ -292,7 +292,7 @@ async function exercise(cdp, endpoint, local) {
     await cdp.close(popup);
     assert.deepEqual(popup.errors, [], popup.errors[0]);
   });
-  await check('Reopened DownloadAll popup without errors', async () => {
+  await check('Reopened SaveAll popup without errors', async () => {
     const reopened = await cdp.open(popupUrl);
     await verifyPopup(reopened);
     await cdp.close(reopened);

@@ -15,4 +15,5 @@ Tệp này dùng định dạng Keep a Changelog và đánh số phiên bản th
 - Added five shared adapters for TikTok, Instagram, Facebook, X and Pinterest, with the YouTube adapter isolated to the `full` build.
 - Added `package:store` and `package:full` scripts to create separate ZIP archives.
 - Added a tag-triggered GitHub Actions release workflow that saves the `store` ZIP for manual submission and publishes the `full` ZIP to GitHub Releases.
-- Added the [DownloadAll Privacy Policy](docs/ref/privacy-policy.md) for the Chrome Web Store and Microsoft Edge Add-ons.
+- Renamed extension branding to **SaveAll** and added double-tap `Ctrl` shortcut to open the element picker.
+- Added the [SaveAll Privacy Policy](docs/ref/privacy-policy.md) for the Chrome Web Store and Microsoft Edge Add-ons.

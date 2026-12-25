@@ -16,7 +16,7 @@ Thêm mỗi tài liệu mới vào mục lục kèm một dòng mô tả ngắn.
 
 ## ref/ — tra cứu ổn định
 - [commands.md](ref/commands.md) — lệnh kiểm tra PR và trạng thái các lệnh phát triển tiện ích.
-- [privacy-policy.md](ref/privacy-policy.md) — chính sách quyền riêng tư của DownloadAll trên Chrome Web Store và Microsoft Edge Add-ons.
+- [privacy-policy.md](ref/privacy-policy.md) — chính sách quyền riêng tư của SaveAll trên Chrome Web Store và Microsoft Edge Add-ons.
 
 ## research/ — khảo sát, so sánh, theo thời điểm
 - [product-distribution-strategy.md](research/product-distribution-strategy.md) — nghiên cứu chiến lược phân phối sản phẩm.

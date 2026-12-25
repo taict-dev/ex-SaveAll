@@ -59,7 +59,7 @@ async function revokeBlob(jobId: string): Promise<void> {
 }
 
 function reportBlobError(error: unknown): void {
-  console.error("[DownloadAll] Blob tracking failed", error);
+  console.error("[SaveAll] Blob tracking failed", error);
 }
 
 function batchVariant(item: MediaItem, first: MediaVariant): MediaVariant {
@@ -218,7 +218,7 @@ export default defineBackground(() => {
       if (state.documentId) activeDocumentId.set(tabId, state.documentId);
       if (state.previousDocumentId) previousDocumentId.set(tabId, state.previousDocumentId);
     }
-  }).catch((error: unknown) => console.error("[DownloadAll] Tab restore failed", error));
+  }).catch((error: unknown) => console.error("[SaveAll] Tab restore failed", error));
 
   function scheduleSave(): void {
     clearTimeout(saveTimer);
@@ -228,7 +228,7 @@ export default defineBackground(() => {
           ...state, documentId: activeDocumentId.get(tabId), previousDocumentId: previousDocumentId.get(tabId),
         }]);
         return chrome.storage.session.set({ [tabStorageKey]: entries });
-      }).catch((error: unknown) => console.error("[DownloadAll] Tab save failed", error));
+      }).catch((error: unknown) => console.error("[SaveAll] Tab save failed", error));
     }, 100);
   }
 
@@ -237,7 +237,7 @@ export default defineBackground(() => {
       .then(() => {
         for (const tabId of tabs.keys()) notifyViews(tabId);
       })
-      .catch((error: unknown) => console.error("[DownloadAll] Job recovery failed", error));
+      .catch((error: unknown) => console.error("[SaveAll] Job recovery failed", error));
   }
 
   function updateTab(tabId: number, state: TabMediaState): void {
@@ -341,7 +341,7 @@ export default defineBackground(() => {
       type: "BUILD_ZIP",
       jobId: crypto.randomUUID(),
       entries,
-    }, sanitizeFilename((request.template?.trim() || "DownloadAll").replace(/\.zip$/i, "") + ".zip"));
+    }, sanitizeFilename((request.template?.trim() || "SaveAll").replace(/\.zip$/i, "") + ".zip"));
   }
 
   async function downloadStream(request: Extract<RuntimeRequest, { type: "DOWNLOAD_STREAM" }>) {
@@ -412,16 +412,16 @@ export default defineBackground(() => {
     }, sanitizeFilename("downloadall-picked.zip"));
   }
 
-  console.info("[DownloadAll] Service worker initialized", __BUILD_TARGET__);
+  console.info("[SaveAll] Service worker initialized", __BUILD_TARGET__);
   recoverJobs();
 
   chrome.runtime.onStartup.addListener(() => {
-    console.info("[DownloadAll] Browser startup", __BUILD_TARGET__);
+    console.info("[SaveAll] Browser startup", __BUILD_TARGET__);
     recoverJobs();
   });
 
   chrome.runtime.onInstalled.addListener(({ reason }) => {
-    console.info("[DownloadAll] Installation event", reason, __BUILD_TARGET__);
+    console.info("[SaveAll] Installation event", reason, __BUILD_TARGET__);
   });
 
   chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
@@ -492,7 +492,7 @@ export default defineBackground(() => {
     }
     void manager.handleDownloadDelta(delta)
       .then(jobResponse)
-      .catch((error: unknown) => console.error("[DownloadAll] Download update failed", error));
+      .catch((error: unknown) => console.error("[SaveAll] Download update failed", error));
   });
 
   chrome.runtime.onMessage.addListener((request: RuntimeRequest | QuickDownloadRequest | QuickDownloadZipRequest, sender, sendResponse) => {

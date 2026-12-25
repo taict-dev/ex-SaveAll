@@ -202,7 +202,7 @@ export function mountInspector(root: HTMLElement, mode: "popup" | "sidepanel"): 
   });
   clear.disabled = true;
   clear.title = "Clear detected media for this tab";
-  toolbar.append(element("h1", "", "DownloadAll"), element("span", "badge target", __BUILD_TARGET__ === "store" ? "Store" : "Full"), pick, refresh, clear);
+  toolbar.append(element("h1", "", "SaveAll"), element("span", "badge target", __BUILD_TARGET__ === "store" ? "Store" : "Full"), pick, refresh, clear);
 
   const tabs = element("div", "filters");
   tabs.setAttribute("role", "group");

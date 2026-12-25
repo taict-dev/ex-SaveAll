@@ -5,7 +5,7 @@
 ## Chúng ta là gì
 
 **All-in-One Creator Media Grabber** là định vị của tiện ích giúp người sáng tạo tìm, chuyển định dạng và tải media ngay trong tab đang mở.
-Tên chính thức của tiện ích là **DownloadAll**.
+Tên chính thức của tiện ích là **SaveAll**.
 Toàn bộ tính năng cốt lõi miễn phí 100% vĩnh viễn.
 
 ## Khách hàng mục tiêu

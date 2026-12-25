@@ -106,10 +106,13 @@ function* mediaOn(element: Element, minSize = 0): Generator<PickedMedia, void> {
     }
   } else if (element instanceof HTMLVideoElement) {
     const poster = httpUrl(element.getAttribute('poster'));
+    const preview = poster ?? captureVideoThumbnail(element);
+    const duration = Number.isFinite(element.duration) && element.duration > 0 ? element.duration : undefined;
     const video = {
       kind: 'video' as const,
       title: element.title || element.getAttribute('aria-label') || 'video',
-      preview: poster,
+      preview,
+      duration,
       resolution: deriveVariantLabel(dimensions(element)),
     };
     const src = element.getAttribute('src')?.trim() ? element.src : undefined;
@@ -499,11 +502,19 @@ async function facebookStreams(target: Element): Promise<PickedMedia[]> {
   return streams;
 }
 
-async function capturedVideos(tabId: number | undefined): Promise<PickedMedia[]> {
+async function capturedVideos(tabId: number | undefined, target?: Element): Promise<PickedMedia[]> {
   try {
     const request: RuntimeRequest = { type: 'GET_TAB_STATE', tabId: tabId ?? -1 };
     const state = await chrome.runtime.sendMessage<RuntimeRequest, TabStateResponse | undefined>(request);
     if (!state?.items || (tabId !== undefined && state.tabId !== tabId)) return [];
+    const videos = target instanceof HTMLVideoElement ? [target] : target?.querySelectorAll('video') ?? [];
+    const activeVideo = videos.length > 1 ? largestVisible(videos) ?? videos[0] : videos[0];
+    const preview = activeVideo
+      ? (httpUrl(activeVideo.getAttribute('poster')) ?? captureVideoThumbnail(activeVideo))
+      : undefined;
+    const duration = activeVideo && Number.isFinite(activeVideo.duration) && activeVideo.duration > 0
+      ? activeVideo.duration
+      : undefined;
     const streams = new Map<string, PickedMedia>();
     for (const item of state.items) {
       for (const variant of item.variants) {
@@ -516,7 +527,10 @@ async function capturedVideos(tabId: number | undefined): Promise<PickedMedia[]>
         const key = pickerMediaKey(kind, url);
         const previous = streams.get(key);
         if (previous && (previous.sizeBytes ?? -1) >= (variant.sizeBytes ?? -1)) continue;
-        streams.set(key, { url, kind, title: item.title || kind, resolution: deriveVariantLabel(variant), sizeBytes: variant.sizeBytes });
+        streams.set(key, {
+          url, kind, preview, duration, title: item.title || kind,
+          resolution: deriveVariantLabel(variant), sizeBytes: variant.sizeBytes,
+        });
       }
     }
     return [...streams.values()];
@@ -555,7 +569,7 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
     list.append(hint, streamList);
     async function loadStreams(canRetry: boolean) {
       if (!list.isConnected) return;
-      const streams = facebook ? await facebookStreams(target) : await capturedVideos(tabId);
+      const streams = facebook ? await facebookStreams(target) : await capturedVideos(tabId, target);
       if (!list.isConnected) return;
       if (canRetry && !facebook && !streams.length) {
         window.setTimeout(() => void loadStreams(false), 1500);
@@ -883,12 +897,44 @@ export default defineContentScript({
       }
       openCard(element);
     }, { capture: true });
+    let lastCtrlTap = 0;
+    let ctrlDirty = false;
     ctx.addEventListener(window, 'keydown', event => {
+      if (event.key === 'Control') {
+        if (event.repeat || event.altKey || event.metaKey || event.shiftKey) ctrlDirty = true;
+        return;
+      }
+      ctrlDirty = true;
       if (event.key !== 'Escape' || (!picking && card.hidden)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       reset();
     }, { capture: true });
+    ctx.addEventListener(window, 'keyup', event => {
+      if (event.key !== 'Control') return;
+      if (ctrlDirty || event.altKey || event.metaKey || event.shiftKey) {
+        lastCtrlTap = 0;
+        ctrlDirty = false;
+        return;
+      }
+      const now = Date.now();
+      if (lastCtrlTap > 0 && now - lastCtrlTap <= 380) {
+        lastCtrlTap = 0;
+        if (picking) {
+          reset();
+        } else {
+          reset();
+          picking = true;
+          notify('Click an element to pick media. Press Esc to cancel.');
+        }
+      } else {
+        lastCtrlTap = now;
+      }
+    }, { capture: true });
+    ctx.addEventListener(window, 'blur', () => {
+      lastCtrlTap = 0;
+      ctrlDirty = false;
+    });
     ctx.onInvalidated(() => {
       chrome.runtime.onMessage.removeListener(onMessage);
       reset();

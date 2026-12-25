@@ -81,3 +81,4 @@ Phát hành trên Firefox AMO, cung cấp Companion tùy chọn và nhận đón
 ## Amendments
 
 - 2026-12-25 · § 5: Tên chính thức của tiện ích đã chốt là **DownloadAll**.
+- 2026-12-26 · § 5: Đổi tên chính thức của tiện ích thành **SaveAll**.
