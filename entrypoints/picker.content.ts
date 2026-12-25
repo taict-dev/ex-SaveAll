@@ -776,7 +776,7 @@ export default defineContentScript({
       if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) return 0;
       if (element instanceof HTMLVideoElement) return rect.width * rect.height;
       if (element instanceof HTMLImageElement) {
-        return rect.width >= 160 && rect.height >= 160 && bestImage(element) ? rect.width * rect.height : 0;
+        return rect.width >= minPickSize && rect.height >= minPickSize && bestImage(element) ? rect.width * rect.height : 0;
       }
       if (rect.width >= 160 && rect.height >= 160 && !backgrounds(element).next().done) return rect.width * rect.height;
       return 0;
@@ -784,8 +784,8 @@ export default defineContentScript({
 
     function resolvePickTarget(x: number, y: number, fallback?: Element): Element | undefined {
       const layers = layersAt(x, y, fallback);
-      // Floating Messenger chat tabs open over /stories/ should use normal pick rules so chat photos are selectable.
-      const inChatOverlay = layers.some(el => el.closest('[role="dialog"], [data-pagelet*="ChatTab"]'));
+      // Floating Messenger chat tabs over /stories/ wrap messages in role="article" (or role="dialog").
+      const inChatOverlay = layers.some(el => el.closest('[role="dialog"], [role="article"], [data-pagelet*="ChatTab"]'));
       const story = !inChatOverlay && isFacebookHost(location.href) && location.pathname.startsWith('/stories/');
       const hasMediaInside = (element: Element) => {
         if (story) return storyAreaAt(element, x, y) > 0;
