@@ -1,11 +1,13 @@
 import { defineContentScript } from "wxt/utils/define-content-script";
-import { extractFacebookMediaFromText, hasFacebookMediaMarker, isFacebookHost } from "../src/core/fb-extractor";
+import { extractFacebookMediaForVideo, extractFacebookMediaFromText, hasFacebookMediaMarker, isFacebookHost, type FacebookExtractedMedia } from "../src/core/fb-extractor";
 import { classifyMediaKind, parseContentLength } from "../src/core/media-resolver";
 import type { MainHookMessage } from "../src/core/types";
 
 const installed = Symbol.for("downloadall.mainHookInstalled");
 const maxFacebookTextLength = 5_000_000;
 const emittedFacebookUrls = new Set<string>();
+const recentFacebookGraphql: string[] = [];
+let nextGraphqlSlot = 0;
 
 function observe(action: () => void) {
   try {
@@ -30,8 +32,12 @@ function emit(payload: MainHookMessage["payload"]) {
   return true;
 }
 
-function emitFacebookMedia(text: string) {
+function emitFacebookMedia(text: string, responseUrl?: string) {
   if (text.length > maxFacebookTextLength) return;
+  if (responseUrl?.includes("/graphql") && text.length <= 2_000_000 && hasFacebookMediaMarker(text)) {
+    recentFacebookGraphql[nextGraphqlSlot] = text;
+    nextGraphqlSlot = (nextGraphqlSlot + 1) % 15;
+  }
   for (const entry of extractFacebookMediaFromText(text)) {
     if (emittedFacebookUrls.has(entry.url)) continue;
     if (!emit({ url: entry.url, mimeType: entry.mimeType })) continue;
@@ -40,12 +46,112 @@ function emitFacebookMedia(text: string) {
   }
 }
 
-function scanFacebookScripts() {
+function* facebookScriptTexts() {
   for (const script of document.querySelectorAll("script")) {
     const text = script.textContent;
     if (!text || text.length > maxFacebookTextLength || !hasFacebookMediaMarker(text)) continue;
-    emitFacebookMedia(text);
+    yield text;
   }
+}
+
+function scanFacebookScripts() {
+  for (const text of facebookScriptTexts()) emitFacebookMedia(text);
+}
+
+const skipFiberKeys = new Set(["children", "_owner", "return", "sibling", "child", "alternate", "stateNode", "ref", "parentNode", "window", "document"]);
+const hdFields = new Set(["browser_native_hd_url", "playable_url_quality_hd", "hd_src_no_ratelimit", "hd_src"]);
+const sdFields = new Set(["browser_native_sd_url", "playable_url", "sd_src_no_ratelimit", "sd_src"]);
+const dashFields = new Set(["dash_manifest", "dash_manifest_xml_string", "playable_url_dash"]);
+
+function ownValue(object: unknown, key: string): unknown {
+  if (object && typeof object === "object") return Object.getOwnPropertyDescriptor(object, key)?.value;
+}
+
+function numericId(object: object, ...keys: string[]) {
+  for (const key of keys) {
+    const value = ownValue(object, key);
+    if ((typeof value === "string" || typeof value === "number") && /^\d{10,}$/.test(String(value))) return String(value);
+  }
+}
+
+function mp4Label(object: object, key: string) {
+  if (hdFields.has(key)) return "HD MP4";
+  if (sdFields.has(key)) return "SD MP4";
+  if (key !== "progressive_url") return;
+  const quality = ownValue(ownValue(object, "metadata"), "quality") ?? ownValue(object, "quality");
+  const tier = typeof quality === "string" ? quality.toUpperCase() : "";
+  return tier === "HD" ? "HD MP4" : tier === "SD" ? "SD MP4" : "MP4";
+}
+
+function facebookFiberMedia(video: HTMLVideoElement, hintVideoId: string | undefined, media: Map<string, FacebookExtractedMedia>) {
+  const visited = new WeakSet<object>();
+  let remaining = 400;
+  let videoId: string | undefined;
+  let fallbackId: string | undefined;
+
+  function walk(value: unknown, depth: number, inList = false) {
+    if (!value || typeof value !== "object" || depth > 6 || !remaining || visited.has(value) || value instanceof Node || value === window) return;
+    visited.add(value);
+    remaining--;
+    const explicitId = numericId(value, "video_id", "videoID", "videoId", "video_fbid");
+    const id = explicitId ?? numericId(value, "id");
+    // Only a player outside a collection can establish the identity of the picked video.
+    if (!inList) videoId ??= explicitId;
+    const knownId = videoId ?? hintVideoId ?? fallbackId;
+    if (inList) {
+      if (id ? id !== knownId : !ownValue(value, "progressive_url")) return;
+    } else if (id && knownId && id !== knownId) return;
+    fallbackId ??= id;
+
+    const isList = Array.isArray(value);
+    for (const key of Object.keys(value)) {
+      if (isList && !remaining) break;
+      if (skipFiberKeys.has(key)) continue;
+      const field = ownValue(value, key);
+      if (typeof field === "object") {
+        walk(field, depth + 1, isList);
+        continue;
+      }
+      if (typeof field !== "string" || !field) continue;
+      if (dashFields.has(key)) {
+        for (const entry of extractFacebookMediaFromText(JSON.stringify({ [key]: field }))) media.set(entry.url, entry);
+      } else if (/^https?:\/\//i.test(field)) {
+        const label = mp4Label(value, key);
+        if (label) media.set(field, { url: field, kind: "video", mimeType: "video/mp4", label, quality: label === "HD MP4" ? "HD" : "SD" });
+      }
+    }
+  }
+
+  let level = Object.getOwnPropertyNames(video)
+    .filter((key) => /^__react(?:Fiber|InternalInstance|Props)\$/.test(key))
+    .map((key) => ownValue(video, key));
+  for (let i = 0; i < 35 && level.length && remaining; i++) {
+    for (const fiber of level) observe(() => walk(fiber, 0));
+    if (media.size) break;
+    level = level.map((fiber) => ownValue(fiber, "return")).filter(Boolean);
+  }
+  return videoId ?? hintVideoId ?? fallbackId;
+}
+
+function resolveFacebookVideo(event: MessageEvent) {
+  const { data } = event;
+  if (event.source !== window || data?.source !== "downloadall-picker" || data?.type !== "RESOLVE_FB_VIDEO" || typeof data.requestId !== "string") return;
+  const { requestId } = data;
+  const posterToken = typeof data.posterToken === "string" ? data.posterToken : undefined;
+  let videoId = typeof data.videoId === "string" ? data.videoId : undefined;
+  const media = new Map<string, FacebookExtractedMedia>();
+  observe(() => {
+    const video = document.querySelector<HTMLVideoElement>(`video[data-downloadall-pick="${CSS.escape(requestId)}"]`);
+    if (!video) return;
+    videoId = facebookFiberMedia(video, videoId, media);
+    if (media.size || (!videoId && !posterToken)) return;
+    for (const texts of [facebookScriptTexts(), recentFacebookGraphql]) {
+      for (const text of texts) {
+        for (const entry of extractFacebookMediaForVideo(text, { videoId, posterToken })) media.set(entry.url, entry);
+      }
+    }
+  });
+  window.postMessage({ source: "downloadall-main", type: "RESOLVE_FB_VIDEO_RESULT", requestId, videoId, media: [...media.values()] }, "*");
 }
 
 function inspectResponse(url: string, contentType: string | null, contentLength: string | null, request?: RequestInfo | URL) {
@@ -74,7 +180,7 @@ function hookFetch() {
           inspectResponse(url, contentType, headers.get("content-length"), args[0]);
           if (!/json|text|javascript/i.test(contentType ?? "") && !url.includes("/api/graphql")) return;
           if (!isFacebookHost(url) && !isFacebookHost(location.href)) return;
-          return response.clone().text().then(emitFacebookMedia);
+          return response.clone().text().then((text) => emitFacebookMedia(text, url));
         })
         .catch(() => {});
     });
@@ -92,7 +198,7 @@ function hookXhr() {
     if (event.type === "load") {
       observe(() => {
         if (this.responseType !== "" && this.responseType !== "text") return;
-        if (isFacebookHost(this.responseURL) || isFacebookHost(location.href)) emitFacebookMedia(this.responseText);
+        if (isFacebookHost(this.responseURL) || isFacebookHost(location.href)) emitFacebookMedia(this.responseText, this.responseURL || urls.get(this));
       });
     }
     const url = urls.get(this);
@@ -152,6 +258,7 @@ export default defineContentScript({
     observe(hookMediaSource);
     observe(() => {
       if (!isFacebookHost(location.href)) return;
+      window.addEventListener("message", resolveFacebookVideo);
       if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", () => observe(scanFacebookScripts), { once: true });
       } else {

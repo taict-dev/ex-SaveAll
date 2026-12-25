@@ -25,18 +25,41 @@ const mediaFields = new RegExp(
   'g'
 );
 
-function httpHostname(url: string): string {
-  if (!/^https?:\/\/[^\s/?#\\]\S*$/i.test(url)) return '';
+function httpUrl(url: string): URL | undefined {
+  if (!/^https?:\/\/[^\s/?#\\]\S*$/i.test(url)) return;
   try {
-    return new URL(url).hostname;
+    return new URL(url);
   } catch {
-    return '';
+    return;
   }
 }
 
+function facebookUrl(rawUrl: string): URL | undefined {
+  const url = httpUrl(rawUrl);
+  if (!url) return;
+  const host = url.hostname;
+  return ['facebook.com', 'fb.com', 'fb.watch'].some(domain => host === domain || host.endsWith('.' + domain)) ? url : undefined;
+}
+
 export function isFacebookHost(rawUrl: string): boolean {
-  const host = httpHostname(rawUrl);
-  return ['facebook.com', 'fb.com', 'fb.watch'].some(domain => host === domain || host.endsWith('.' + domain));
+  return !!facebookUrl(rawUrl);
+}
+
+export function extractFacebookVideoId(rawUrl: string): string | undefined {
+  const url = facebookUrl(rawUrl);
+  if (!url) return;
+  const pathId = url.pathname.match(/\/(?:reels?|videos|stories\/[^/]+)\/(\d+)(?=\/|$)/)?.[1];
+  if (pathId) return pathId;
+  if (/\/watch\/?$/.test(url.pathname)) {
+    const watchId = url.searchParams.get('v');
+    if (watchId && /^\d+$/.test(watchId)) return watchId;
+  }
+  return url.searchParams.get('video_id')?.match(/^\d+$/)?.[0];
+}
+
+export function extractPosterToken(posterUrl: string): string | undefined {
+  const stem = httpUrl(posterUrl)?.pathname.split('/').pop()?.replace(/\.[^.]*$/, '');
+  return stem && stem.length >= 10 ? stem : undefined;
 }
 
 export function hasFacebookMediaMarker(text: string): boolean {
@@ -123,15 +146,18 @@ function compareMedia(a: FacebookExtractedMedia, b: FacebookExtractedMedia): num
   return priority[a.quality] - priority[b.quality] || (b.height ?? 0) - (a.height ?? 0);
 }
 
+function keepBestMedia(media: Map<string, FacebookExtractedMedia>, item: FacebookExtractedMedia): void {
+  const key = `${item.kind}:${item.url}`;
+  const previous = media.get(key);
+  if (!previous || compareMedia(item, previous) < 0) media.set(key, item);
+}
+
 export function extractFacebookMediaFromText(text: string): FacebookExtractedMedia[] {
   if (!hasFacebookMediaMarker(text)) return [];
 
   const media = new Map<string, FacebookExtractedMedia>();
   function add(item: FacebookExtractedMedia): void {
-    if (!httpHostname(item.url)) return;
-    const key = `${item.kind}:${item.url}`;
-    const previous = media.get(key);
-    if (!previous || compareMedia(item, previous) < 0) media.set(key, item);
+    if (httpUrl(item.url)) keepBestMedia(media, item);
   }
 
   for (const entry of text.matchAll(mediaFields)) {
@@ -147,6 +173,74 @@ export function extractFacebookMediaFromText(text: string): FacebookExtractedMed
       add({ url: value, kind: 'video', quality: 'DASH', label: 'DASH', mimeType: 'application/dash+xml' });
     } else {
       for (const track of dashMedia(value)) add(track);
+    }
+  }
+  return [...media.values()].sort(compareMedia);
+}
+
+const videoIds = /"(?:id|video_id|videoId|video_fbid)"\s*:\s*(?:"(\d+)"|(\d+)(?=[\s,}\]]|$))/g;
+
+function videoScope(text: string, index: number, videoId?: string): string {
+  const start = Math.max(0, index - 1500);
+  const offset = index - start;
+  let scope = text.slice(start, index + 30000);
+  const boundary = /"video_id"\s*:|"id"\s*:\s*"(\d{10,})"/g;
+  boundary.lastIndex = offset + 200;
+  for (const next of scope.matchAll(boundary)) {
+    if (next[1] && next[1] === videoId) continue;
+    scope = scope.slice(0, next.index);
+    break;
+  }
+
+  // A poster can sit inside an image object, and two videos can fit within the 200-character margin.
+  const firstBrace = scope.search(/[{}]/);
+  if (firstBrace === -1) return scope;
+  const tokens = /[{}]|"(?:[^"\\]|\\.)*"/g;
+  tokens.lastIndex = firstBrace;
+  const parents: number[] = [];
+  for (const token of scope.matchAll(tokens)) {
+    if (token[0] === '{') parents.push(token.index);
+    if (token[0] !== '}') continue;
+    const open = parents.pop() ?? 0;
+    if (token.index < offset || open > offset) continue;
+    const object = scope.slice(open, token.index + 1);
+    if (videoId || hasFacebookMediaMarker(object)) return object;
+    if (/^\s*(?:\]|\{|,\s*\{)/.test(scope.slice(token.index + 1))) return object;
+  }
+  return scope.slice(parents.reverse().find(open => open <= offset) ?? 0);
+}
+
+export function extractFacebookMediaForVideo(
+  text: string,
+  hint: { videoId?: string; posterToken?: string }
+): FacebookExtractedMedia[] {
+  const videoId = hint.videoId?.trim();
+  const poster = hint.posterToken?.trim();
+  if ((!videoId && !poster) || !hasFacebookMediaMarker(text)) return [];
+
+  const limit = 8;
+  let matches = 0;
+  const media = new Map<string, FacebookExtractedMedia>();
+  function collect(index: number, matchedId?: string): void {
+    const scope = videoScope(text, index, matchedId);
+    for (const item of extractFacebookMediaFromText(scope)) keepBestMedia(media, item);
+    matches++;
+  }
+
+  if (videoId) {
+    for (const match of text.matchAll(videoIds)) {
+      if ((match[1] ?? match[2]) !== videoId) continue;
+      collect(match.index, videoId);
+      if (matches === limit) break;
+    }
+  }
+  if (poster) {
+    let from = 0;
+    while (matches < limit) {
+      const index = text.indexOf(poster, from);
+      if (index === -1) break;
+      collect(index);
+      from = index + poster.length;
     }
   }
   return [...media.values()].sort(compareMedia);

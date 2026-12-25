@@ -1,5 +1,5 @@
 import { defineContentScript } from 'wxt/utils/define-content-script';
-import { extractFacebookMediaFromText, hasFacebookMediaMarker, isFacebookHost } from '../src/core/fb-extractor';
+import { extractFacebookVideoId, extractPosterToken, isFacebookHost, type FacebookExtractedMedia } from '../src/core/fb-extractor';
 import { rewriteToMaxRes } from '../src/core/max-res-rewriter';
 import { buildCanonicalMediaKey, classifyMediaKind, deriveVariantLabel, sanitizeFilename, stripByteRangeParams } from '../src/core/media-resolver';
 import type { MediaKind, RuntimeRequest } from '../src/core/types';
@@ -12,6 +12,7 @@ type PickedMedia = {
   preview?: string;
   resolution: string;
   sizeBytes?: number;
+  qualityRank?: number;
 };
 
 type ZipRequest = Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD_ZIP' }>;
@@ -276,8 +277,22 @@ const mediaLabels = {
   audio: { badge: 'AUD', placeholder: '♪' },
 };
 
+function sortStreams(list: HTMLElement) {
+  const rows = Array.from(list.querySelectorAll<HTMLElement>(':scope > .item'));
+  rows.sort(({ dataset: a }, { dataset: b }) => {
+    if (a.kind !== b.kind) return a.kind === 'video' ? -1 : 1;
+    return Number(b.sizeBytes) - Number(a.sizeBytes) || Number(a.qualityRank) - Number(b.qualityRank);
+  });
+  rows.forEach((row, index) => {
+    if (row !== list.children[index]) list.insertBefore(row, list.children.item(index));
+  });
+}
+
 function mediaRow(item: PickedMedia, download: Download) {
   const row = node('div', 'item');
+  row.dataset.kind = item.kind;
+  row.dataset.qualityRank = String(item.qualityRank ?? 2);
+  row.dataset.sizeBytes = String(item.sizeBytes ?? -1);
   const label = mediaLabels[item.kind];
   const placeholder = node('span', 'preview', label.placeholder);
   if (item.preview) {
@@ -296,7 +311,11 @@ function mediaRow(item: PickedMedia, download: Download) {
   if (item.sizeBytes === undefined && item.url && /^https?:\/\//i.test(item.url)) {
     const request: RuntimeRequest = { type: 'PROBE_MEDIA_SIZE', url: item.url };
     void chrome.runtime.sendMessage<RuntimeRequest, { sizeBytes?: number } | undefined>(request).then(response => {
-      if (sizeNode.isConnected) sizeNode.textContent = formatSize(response?.sizeBytes);
+      if (!sizeNode.isConnected || response?.sizeBytes === undefined) return;
+      sizeNode.textContent = formatSize(response.sizeBytes);
+      row.dataset.sizeBytes = String(response.sizeBytes);
+      const parent = row.parentElement;
+      if (parent?.classList.contains('stream-list')) sortStreams(parent);
     }).catch(() => undefined);
   }
   const details = node('div', 'details');
@@ -317,20 +336,49 @@ function pickerMediaKey(kind: PickedMedia['kind'], url: string) {
   return `${kind}:${buildCanonicalMediaKey(url)}`;
 }
 
-function scanFacebookPageScripts(): PickedMedia[] {
-  if (!isFacebookHost(location.href)) return [];
-  const streams: PickedMedia[] = [];
-  for (const script of document.querySelectorAll('script')) {
-    const text = script.textContent;
-    if (!text || text.length > 5_000_000 || !hasFacebookMediaMarker(text)) continue;
-    for (const entry of extractFacebookMediaFromText(text)) {
-      streams.push({
-        url: entry.url,
-        kind: entry.kind,
-        title: 'Facebook ' + entry.label,
-        resolution: entry.width && entry.height ? `${entry.width}×${entry.height}` : entry.label,
-      });
+async function facebookStreams(target: Element): Promise<PickedMedia[]> {
+  const videos = target instanceof HTMLVideoElement ? [target] : target.querySelectorAll('video');
+  const video = videos.length === 1 ? videos[0] : undefined;
+  if (!video) return [];
+  const href = video.closest<HTMLAnchorElement>('a[href]')?.href;
+  const hintVideoId = (href && extractFacebookVideoId(href)) || extractFacebookVideoId(location.href);
+  const hintPoster = extractPosterToken(video.getAttribute('poster') ?? '');
+  const requestId = crypto.randomUUID();
+  const media = await new Promise<FacebookExtractedMedia[]>(resolve => {
+    function finish(entries: FacebookExtractedMedia[]) {
+      window.clearTimeout(timer);
+      window.removeEventListener('message', onResult);
+      if (video?.getAttribute('data-downloadall-pick') === requestId) video.removeAttribute('data-downloadall-pick');
+      resolve(entries);
     }
+    function onResult({ source, data }: MessageEvent) {
+      if (source !== window || data?.source !== 'downloadall-main' || data?.type !== 'RESOLVE_FB_VIDEO_RESULT' || data.requestId !== requestId) return;
+      finish(Array.isArray(data.media) ? data.media : []);
+    }
+    const timer = window.setTimeout(() => finish([]), 900);
+    try {
+      video.setAttribute('data-downloadall-pick', requestId);
+      window.addEventListener('message', onResult);
+      window.postMessage({ source: 'downloadall-picker', type: 'RESOLVE_FB_VIDEO', requestId, videoId: hintVideoId, posterToken: hintPoster }, '*');
+    } catch {
+      finish([]);
+    }
+  });
+
+  const streams: PickedMedia[] = [];
+  for (const entry of media) {
+    if ((entry?.kind !== 'video' && entry?.kind !== 'audio') || typeof entry.url !== 'string' || !/^https?:\/\//i.test(entry.url)) continue;
+    const url = httpUrl(entry.url);
+    if (!url) continue;
+    const label = typeof entry.label === 'string' ? entry.label : '';
+    const tier = label.match(/\b(HD|SD)\b/i)?.[1]?.toUpperCase();
+    const height = entry.height || label.match(/\b(\d{3,4})p\b/i)?.[1];
+    const title = entry.kind === 'audio' ? 'Audio' : tier ? tier + ' MP4' : height ? height + 'p' : 'MP4';
+    streams.push({
+      url, kind: entry.kind, title: 'Facebook ' + title,
+      resolution: entry.width && entry.height ? `${entry.width}×${entry.height}` : label,
+      qualityRank: tier === 'HD' ? 0 : tier === 'SD' ? 1 : 2,
+    });
   }
   return streams;
 }
@@ -355,10 +403,7 @@ async function capturedVideos(tabId: number | undefined): Promise<PickedMedia[]>
         streams.set(key, { url, kind, title: item.title || kind, resolution: deriveVariantLabel(variant), sizeBytes: variant.sizeBytes });
       }
     }
-    return [...streams.values()].sort((a, b) => {
-      if (a.kind !== b.kind) return a.kind === 'video' ? -1 : 1;
-      return (b.sizeBytes ?? -1) - (a.sizeBytes ?? -1);
-    });
+    return [...streams.values()];
   } catch {
     return [];
   }
@@ -368,13 +413,13 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
   const entries: ZipRequest['entries'] = [];
   const seen = new Set<string>();
   let needsStreams = false;
-  function add(item: PickedMedia) {
+  function add(item: PickedMedia, container = list) {
     if (item.url) {
       const key = pickerMediaKey(item.kind, item.url);
       if (seen.has(key)) return false;
       seen.add(key);
     }
-    list.append(mediaRow(item, download));
+    container.append(mediaRow(item, download));
     return true;
   }
   for (const item of scanSelection(target)) {
@@ -387,21 +432,27 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
   }
   if (!list.childElementCount) list.append(node('p', 'hint', 'No photos or videos here. Pick a different element.'));
   if (needsStreams) {
-    const extracted = scanFacebookPageScripts();
-    const hint = node('p', 'hint', extracted.length ? 'Extracted HD/SD/DASH streams from page' : 'Looking for video/audio streams in this tab…');
+    const facebook = isFacebookHost(location.href);
+    const hint = node('p', 'hint', facebook ? 'Looking for this video…' : 'Looking for video/audio streams in this tab…');
+    const streamList = node('div', 'stream-list');
     hint.setAttribute('role', 'status');
-    list.append(hint);
-    for (const stream of extracted) add(stream);
+    list.append(hint, streamList);
     async function loadStreams(canRetry: boolean) {
       if (!list.isConnected) return;
-      const streams = await capturedVideos(tabId);
+      const streams = facebook ? await facebookStreams(target) : await capturedVideos(tabId);
       if (!list.isConnected) return;
-      if (canRetry && !extracted.length && !streams.length) {
+      if (canRetry && !facebook && !streams.length) {
         window.setTimeout(() => void loadStreams(false), 1500);
         return;
       }
-      for (const stream of streams) add(stream);
-      if (extracted.length) return;
+      for (const stream of streams) add(stream, streamList);
+      sortStreams(streamList);
+      if (facebook) {
+        hint.textContent = streams.length
+          ? 'Matched this video (sorted largest / highest quality first)'
+          : 'Could not isolate this exact video — check Popup or Side Panel.';
+        return;
+      }
       hint.textContent = streams.length
         ? 'Captured video/audio streams from this tab'
         : 'Detected blob/stream video — check detected streams in the Popup or Side Panel.';
