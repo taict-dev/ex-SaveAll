@@ -383,6 +383,21 @@ export default defineBackground(() => {
     });
   }
 
+  async function quickDownloadMux(request: Extract<RuntimeRequest, { type: "QUICK_DOWNLOAD_MUX" }>) {
+    const videoUrl = mediaSourceUrl(request.videoUrl, "video");
+    const audioUrl = mediaSourceUrl(request.audioUrl, "audio");
+    const title = request.title?.trim() || "video";
+    const filename = sanitizeFilename(title.toLowerCase().endsWith(".mp4") ? title : title + ".mp4");
+    return downloadBlob({
+      target: "offscreen",
+      type: "MUX_VIDEO_AUDIO",
+      jobId: crypto.randomUUID(),
+      videoUrl,
+      audioUrl,
+      filename,
+    }, filename);
+  }
+
   async function quickDownloadZip(request: QuickDownloadZipRequest) {
     const entries: ZipJobEntry[] = request.entries.map(({ url, filename, kind }) => ({
       url: kind === "image" ? rewriteToMaxRes(url).url : mediaSourceUrl(url, kind),
@@ -525,6 +540,8 @@ export default defineBackground(() => {
           return { ok: true, job };
         }));
       }
+      case "QUICK_DOWNLOAD_MUX":
+        return respond(quickDownloadMux(request));
       case "QUICK_DOWNLOAD_ZIP":
         return respond(quickDownloadZip(request));
       case "CANCEL_DOWNLOAD":

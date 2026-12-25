@@ -9,6 +9,7 @@ type PickedMedia = {
   kind: Extract<MediaKind, 'image' | 'video' | 'audio'>;
   title: string;
   url?: string;
+  audioUrl?: string;
   preview?: string;
   resolution: string;
   sizeBytes?: number;
@@ -16,7 +17,8 @@ type PickedMedia = {
 };
 
 type ZipRequest = Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD_ZIP' }>;
-type DownloadRequest = ZipRequest | Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD' }>;
+type MuxRequest = Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD_MUX' }>;
+type DownloadRequest = ZipRequest | MuxRequest | Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD' }>;
 
 const minPickSize = 80;
 
@@ -281,10 +283,10 @@ function sortStreams(list: HTMLElement) {
   const rows = Array.from(list.querySelectorAll<HTMLElement>(':scope > .item'));
   rows.sort(({ dataset: a }, { dataset: b }) => {
     if (a.kind !== b.kind) return a.kind === 'video' ? -1 : 1;
-    // Keep progressive muxed MP4 (HD=0, SD=1) above DASH-only tracks (2) so users don't grab a silent stream first.
-    const aProgressive = Number(a.qualityRank) <= 1 ? 0 : 1;
-    const bProgressive = Number(b.qualityRank) <= 1 ? 0 : 1;
-    if (aProgressive !== bProgressive) return aProgressive - bProgressive;
+    // Keep muxed Download (Video + Audio) (-1) and progressive MP4 (0,1) above DASH-only tracks (2).
+    const aTier = Number(a.qualityRank) < 0 ? 0 : Number(a.qualityRank) <= 1 ? 1 : 2;
+    const bTier = Number(b.qualityRank) < 0 ? 0 : Number(b.qualityRank) <= 1 ? 1 : 2;
+    if (aTier !== bTier) return aTier - bTier;
     return Number(b.sizeBytes) - Number(a.sizeBytes) || Number(a.qualityRank) - Number(b.qualityRank);
   });
   rows.forEach((row, index) => {
@@ -341,8 +343,18 @@ function mediaRow(item: PickedMedia, download: Download) {
   const details = node('div', 'details');
   details.append(node('div', 'title', item.title), info);
   row.append(details);
-  const { url } = item;
-  if (url) {
+  const { url, audioUrl } = item;
+  if (url && audioUrl) {
+    const save = button('Download');
+    save.onclick = () => download(save, {
+      type: 'QUICK_DOWNLOAD_MUX',
+      videoUrl: url,
+      audioUrl,
+      title: item.title,
+      referrer: location.href,
+    });
+    row.append(save);
+  } else if (url) {
     const save = button('Download');
     save.onclick = () => download(save, quickRequest(item, url));
     row.append(save);
@@ -444,8 +456,28 @@ async function facebookStreams(target: Element): Promise<PickedMedia[]> {
     }
   });
 
-  const hasSeparateAudio = media.some(entry => entry?.kind === 'audio');
+  const dashAudio = media.find(entry => entry?.kind === 'audio' && typeof entry.url === 'string' && /^https?:\/\//i.test(entry.url));
+  const bestDashVideo = [...media]
+    .filter(entry => entry?.kind === 'video' && entry.quality === 'DASH' && typeof entry.url === 'string' && /^https?:\/\//i.test(entry.url))
+    .sort((a, b) => (b.height ?? 0) - (a.height ?? 0) || (b.width ?? 0) - (a.width ?? 0))[0];
+  const hasSeparateAudio = Boolean(dashAudio);
   const streams: PickedMedia[] = [];
+  if (bestDashVideo && dashAudio) {
+    const videoUrl = httpUrl(bestDashVideo.url);
+    const audioUrl = httpUrl(dashAudio.url);
+    if (videoUrl && audioUrl) {
+      const dims = bestDashVideo.width && bestDashVideo.height ? `${bestDashVideo.width}×${bestDashVideo.height}` : (bestDashVideo.label || 'HD');
+      streams.push({
+        url: videoUrl,
+        audioUrl,
+        kind: 'video',
+        preview,
+        title: postTitle ?? 'Facebook Video',
+        resolution: `${dims} · Video + Audio`,
+        qualityRank: -1,
+      });
+    }
+  }
   for (const entry of media) {
     if ((entry?.kind !== 'video' && entry?.kind !== 'audio') || typeof entry.url !== 'string' || !/^https?:\/\//i.test(entry.url)) continue;
     const url = httpUrl(entry.url);
@@ -497,7 +529,9 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
   const placeholders: HTMLElement[] = [];
   function add(item: PickedMedia, container = list) {
     if (item.url) {
-      const key = pickerMediaKey(item.kind, item.url);
+      const key = item.audioUrl
+        ? `mux:${pickerMediaKey(item.kind, item.url)}:${pickerMediaKey('audio', item.audioUrl)}`
+        : pickerMediaKey(item.kind, item.url);
       if (seen.has(key)) return false;
       seen.add(key);
     }

@@ -1,4 +1,5 @@
 import { parseDashManifest, type DashManifest, type DashTrack } from "../../src/core/dash-parser";
+import { muxVideoAndAudioMp4 } from "../../src/core/fmp4-muxer";
 import { parseHlsPlaylist, type HlsAudioTrack, type HlsPlaylist, type HlsSegment, type HlsVariant } from "../../src/core/hls-parser";
 import { classifyMediaKind } from "../../src/core/media-resolver";
 import { formatZipEntryName } from "../../src/core/naming";
@@ -177,6 +178,21 @@ async function downloadDashStream(message: Extract<OffscreenRequest, { type: "DO
   return storeStream(message.jobId, tracks, mimeType);
 }
 
+async function muxVideoAndAudio(message: Extract<OffscreenRequest, { type: "MUX_VIDEO_AUDIO" }>) {
+  const [videoResponse, audioResponse] = await Promise.all([
+    fetchResponse(message.videoUrl),
+    fetchResponse(message.audioUrl),
+  ]);
+  const [videoBuffer, audioBuffer] = await Promise.all([
+    videoResponse.arrayBuffer(),
+    audioResponse.arrayBuffer(),
+  ]);
+  const muxed = muxVideoAndAudioMp4(new Uint8Array(videoBuffer), new Uint8Array(audioBuffer));
+  const mimeType = "video/mp4";
+  const blob = new Blob([streamPart(muxed)], { type: mimeType });
+  return { ...storeBlob(message.jobId, blob), mimeType };
+}
+
 async function handleRequest(message: OffscreenRequest) {
   switch (message.type) {
     case "CONVERT_IMAGE": {
@@ -190,6 +206,8 @@ async function handleRequest(message: OffscreenRequest) {
       return downloadHlsStream(message);
     case "DOWNLOAD_DASH_STREAM":
       return downloadDashStream(message);
+    case "MUX_VIDEO_AUDIO":
+      return muxVideoAndAudio(message);
     case "REVOKE_BLOB":
       revokeBlob(message.jobId);
       return { ok: true };
