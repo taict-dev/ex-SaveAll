@@ -1,5 +1,7 @@
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { extractFacebookVideoId, extractPosterToken, isFacebookHost, type FacebookExtractedMedia } from '../src/core/fb-extractor';
+import { isPinterestHost } from '../src/core/pinterest-extractor';
+import { resolvePin, selectedPin } from '../src/core/pinterest-picker';
 import { rewriteToMaxRes } from '../src/core/max-res-rewriter';
 import { buildCanonicalMediaKey, classifyMediaKind, deriveVariantLabel, sanitizeFilename, stripByteRangeParams } from '../src/core/media-resolver';
 import type { MediaKind, RuntimeRequest } from '../src/core/types';
@@ -560,9 +562,38 @@ async function capturedVideos(tabId: number | undefined, target?: Element): Prom
   }
 }
 
+async function populatePinterest(list: HTMLElement, target: Element, download: Download, id?: string) {
+  const video = target instanceof HTMLVideoElement ? target : target.querySelector('video');
+  const image = target instanceof HTMLImageElement ? target : target.querySelector('img');
+  const preview = video ? findVideoPreview(video) : image ? bestImage(image) : undefined;
+  const loading = node('p', 'hint', 'Looking for this Pin…');
+  list.append(loading);
+  const pin = id ? await resolvePin(id, !!video) : undefined;
+  if (!list.isConnected) return;
+  const title = pin?.title || video?.title || image?.alt || (id ? 'Pin ' + id : document.title);
+  if (pin && (!video || pin.kind === 'video')) {
+    list.replaceChildren(mediaRow({
+      kind: pin.kind, url: pin.url, title, resolution: deriveVariantLabel(pin),
+      preview: pin.preview ?? preview, duration: pin.duration ?? video?.duration,
+    }, download));
+    return;
+  }
+  const candidates = [...mediaOn(video ?? image ?? target)];
+  const direct = candidates.find(item => item.url && (!video || item.kind === 'video')) ?? candidates[0];
+  if (direct) list.replaceChildren(mediaRow({ ...direct, title }, download));
+  else loading.textContent = 'Could not find media for this Pin.';
+}
+
 function populateCard(list: HTMLElement, target: Element, download: Download, tabId?: number) {
   const entries: ZipRequest['entries'] = [];
   const seen = new Set<string>();
+  if (isPinterestHost(location.href)) {
+    const id = selectedPin(target);
+    if (id || target.matches('video, img')) {
+      void populatePinterest(list, target, download, id);
+      return entries;
+    }
+  }
   const placeholders: HTMLElement[] = [];
   function add(item: PickedMedia, container = list) {
     if (item.url) {
@@ -583,6 +614,7 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
   }
   if (!list.childElementCount) list.append(node('p', 'hint', 'No photos or videos here. Pick a different element.'));
   if (placeholders.length) {
+    if (isPinterestHost(location.href)) return entries;
     const facebook = isFacebookHost(location.href);
     const hint = node('p', 'hint', facebook ? 'Looking for this video…' : 'Looking for video/audio streams in this tab…');
     const streamList = node('div', 'stream-list');

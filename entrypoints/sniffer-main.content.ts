@@ -1,5 +1,6 @@
 import { defineContentScript } from "wxt/utils/define-content-script";
 import { extractFacebookMediaForVideo, extractFacebookMediaFromText, hasFacebookMediaMarker, isFacebookHost, type FacebookExtractedMedia } from "../src/core/fb-extractor";
+import { indexPinterestMedia, isPinterestHost, type PinterestMedia } from "../src/core/pinterest-extractor";
 import { classifyMediaKind, parseContentLength } from "../src/core/media-resolver";
 import type { MainHookMessage } from "../src/core/types";
 
@@ -225,6 +226,17 @@ function inspectResponse(url: string, contentType: string | null, contentLength:
   return requestedUrl !== url && emit({ ...payload, url: requestedUrl });
 }
 
+const pinterestPins = new Map<string, PinterestMedia>();
+
+function resolvePinterestPin(event: MessageEvent) {
+  const data = event.data;
+  if (event.source !== window || data?.source !== "downloadall-picker" || data.type !== "RESOLVE_PIN") return;
+  const { id, requestId } = data;
+  if (typeof id !== "string" || !/^\d+$/.test(id) || typeof requestId !== "string") return;
+  const media = pinterestPins.get(id);
+  window.postMessage({ source: "downloadall-main", type: "RESOLVE_PIN_RESULT", requestId, media }, location.origin);
+}
+
 function hookFetch() {
   const original = window.fetch;
   if (typeof original !== "function") return;
@@ -237,6 +249,9 @@ function hookFetch() {
           const contentType = headers.get("content-type");
           inspectResponse(url, contentType, headers.get("content-length"), args[0]);
           if (!/json|text|javascript/i.test(contentType ?? "") && !url.includes("/api/graphql")) return;
+          if (isPinterestHost(location.href) && isPinterestHost(url) && (/json/i.test(contentType ?? "") || /graphql|\/resource\//i.test(url))) {
+            return response.clone().text().then((text) => indexPinterestMedia(text, pinterestPins));
+          }
           if (!isFacebookHost(url) && !isFacebookHost(location.href)) return;
           return response.clone().text().then((text) => emitFacebookMedia(text, url));
         })
@@ -255,6 +270,11 @@ function hookXhr() {
     if (event.type !== "load" && this.readyState !== XMLHttpRequest.HEADERS_RECEIVED) return;
     if (event.type === "load") {
       observe(() => {
+        if (isPinterestHost(location.href) && isPinterestHost(this.responseURL)) {
+          if (this.responseType === "json") indexPinterestMedia(this.response, pinterestPins);
+          else if (!this.responseType || this.responseType === "text") indexPinterestMedia(this.responseText, pinterestPins);
+          return;
+        }
         if (this.responseType !== "" && this.responseType !== "text") return;
         if (isFacebookHost(this.responseURL) || isFacebookHost(location.href)) emitFacebookMedia(this.responseText, this.responseURL || urls.get(this));
       });
@@ -315,6 +335,7 @@ export default defineContentScript({
     observe(hookXhr);
     observe(hookMediaSource);
     observe(() => {
+      if (isPinterestHost(location.href)) window.addEventListener("message", resolvePinterestPin);
       if (!isFacebookHost(location.href)) return;
       window.addEventListener("message", resolveFacebookVideo);
       if (document.readyState === "loading") {
