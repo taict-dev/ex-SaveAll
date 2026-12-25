@@ -2,6 +2,7 @@ import { parseDashManifest, type DashManifest, type DashTrack } from "../../src/
 import { parseHlsPlaylist, type HlsAudioTrack, type HlsPlaylist, type HlsSegment, type HlsVariant } from "../../src/core/hls-parser";
 import { classifyMediaKind } from "../../src/core/media-resolver";
 import { formatZipEntryName } from "../../src/core/naming";
+import { remuxToMp4, type RemuxResult } from "../../src/core/remuxer";
 import { concatUint8Arrays, downloadAndAssembleSegments, type DownloadSegmentsOptions, UNSUPPORTED_PROTECTED_STREAM_MESSAGE } from "../../src/core/stream-downloader";
 import type { ImageConvertOptions, OffscreenRequest, ZipJobEntry } from "../../src/core/types";
 import { buildZip } from "../../src/core/zip-builder";
@@ -106,13 +107,14 @@ function streamPart(data: Uint8Array): BlobPart {
   return data.slice();
 }
 
-async function storeStream(jobId: string, tracks: DownloadSegmentsOptions[], mimeType: string) {
+async function storeStream(jobId: string, tracks: DownloadSegmentsOptions[], output: string | ((assembled: Uint8Array) => RemuxResult)) {
   if (!tracks.length) throw new Error("No playable stream segments were found.");
   const parts: Uint8Array[] = [];
   for (const options of tracks) {
     parts.push(await downloadAndAssembleSegments(options));
   }
-  const bytes = parts.length === 1 ? parts[0] : concatUint8Arrays(parts);
+  const assembled = parts.length === 1 ? parts[0] : concatUint8Arrays(parts);
+  const { bytes, mimeType } = typeof output === "string" ? { bytes: assembled, mimeType: output } : output(assembled);
   const blob = new Blob([streamPart(bytes)], { type: mimeType });
   return { ...storeBlob(jobId, blob), mimeType };
 }
@@ -151,7 +153,7 @@ async function downloadHlsStream(message: Extract<OffscreenRequest, { type: "DOW
     if (media.kind !== "media" || !media.segments.length) throw new Error("The playlist contains no playable segments.");
     tracks.push(hlsSegmentOptions(media.segments));
   }
-  return storeStream(message.jobId, tracks, "video/mp2t");
+  return storeStream(message.jobId, tracks, (assembled) => remuxToMp4(assembled, { audioOnly: message.audioOnly }));
 }
 
 function selectDashTrack(manifest: DashManifest, kind: DashTrack["kind"], id?: string): DashTrack | undefined {

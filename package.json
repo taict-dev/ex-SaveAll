@@ -10,7 +10,12 @@
     "build:full": "BUILD_TARGET=full wxt build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "verify:store": "node scripts/verify-store-bundle.mjs .output/store-mv3"
+    "verify:store": "node scripts/verify-store-bundle.mjs .output/store-mv3",
+    "package:store": "node scripts/package-extension.mjs store",
+    "package:full": "node scripts/package-extension.mjs full"
+  },
+  "dependencies": {
+    "mux.js": "^6.3.0"
   },
   "devDependencies": {
     "@types/chrome": "^0.3.10",

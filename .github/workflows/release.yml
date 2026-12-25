@@ -1,0 +1,41 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build:store
+      - run: npm run build:full
+      - run: npm run verify:store
+      - run: npm run package:store
+      - run: npm run package:full
+      - name: Upload store ZIP for manual Chrome Web Store and Edge submission
+        uses: actions/upload-artifact@v4
+        with:
+          name: downloadall-store-cws
+          path: dist/downloadall-store-*.zip
+          if-no-files-found: error
+      - name: Publish full ZIP to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::RELEASES_REPO_TOKEN is not configured. Set this secret to publish to taict-dev/downloadall-releases."
+            exit 1
+          fi
+          gh release create "${GITHUB_REF_NAME}" dist/downloadall-full-*.zip --repo taict-dev/downloadall-releases --title "DownloadAll ${GITHUB_REF_NAME}" --generate-notes

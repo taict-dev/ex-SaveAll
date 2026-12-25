@@ -18,6 +18,8 @@ Chạy từ thư mục gốc của dự án.
 - `npm run dev:full` — chạy bản `full` ở chế độ phát triển.
 - `npm run build:store` — biên dịch bản `store`.
 - `npm run build:full` — biên dịch bản `full`.
+- `npm run package:store` — kiểm tra bản `store` đã biên dịch và tạo `dist/downloadall-store-v<version>.zip` để gửi lên Chrome Web Store và Microsoft Edge Add-ons.
+- `npm run package:full` — đóng gói bản `full` đã biên dịch thành `dist/downloadall-full-v<version>.zip` để phát hành trên GitHub Releases.
 - `npm run typecheck` — kiểm tra kiểu dữ liệu.
 - `npm test` — chạy bộ kiểm thử của tiện ích.
 - `npm run verify:store` — kiểm tra bản `store` sau khi biên dịch.
