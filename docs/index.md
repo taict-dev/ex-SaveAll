@@ -1,6 +1,6 @@
-# Docs index — <tên-dự-án>
+# Mục lục tài liệu — ex-downloadAll
 
-Mục lục chủ. Mọi doc mới phải được thêm vào đây với một dòng mô tả ngắn.
+Thêm mỗi tài liệu mới vào mục lục kèm một dòng mô tả ngắn.
 
 ## biz/ — xương sống nghiệp vụ
 - [positioning.md](biz/positioning.md) — định vị sản phẩm, USP, mô hình doanh thu.
@@ -9,14 +9,13 @@ Mục lục chủ. Mọi doc mới phải được thêm vào đây với một 
 - [overview.md](arch/overview.md) — tổng quan kiến trúc hệ thống và các thành phần.
 
 ## feat/ — tính năng, hành vi, hệ thống
-- [example-feature.md](feat/example-feature.md) — mẫu mô tả một tính năng.
+- [media-grabber-core.md](feat/media-grabber-core.md) — cơ chế phát hiện và thu thập liên kết đa phương tiện.
 
 ## plan/ — kế hoạch & ghi chú thực thi
-- (chưa có; file hoàn tất chuyển vào `plan/done/`)
+- [v1-mvp.md](plan/v1-mvp.md) — phạm vi và kế hoạch triển khai bản MVP v1.
 
 ## ref/ — tra cứu ổn định
-- [commands.md](ref/commands.md) — các lệnh thường dùng, đã kiểm bằng cách chạy.
-- [fact-example.md](ref/fact-example.md) — mẫu dữ kiện bên ngoài kèm bằng chứng.
+- [commands.md](ref/commands.md) — lệnh kiểm tra PR và trạng thái các lệnh phát triển tiện ích.
 
 ## research/ — khảo sát, so sánh, theo thời điểm
-- (nơi chứa lý do/lịch sử bị thay thế, đặt tên kiểu ADR có số thứ tự)
+- [product-distribution-strategy.md](research/product-distribution-strategy.md) — nghiên cứu chiến lược phân phối sản phẩm.
