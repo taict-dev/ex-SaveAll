@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-EXTENSION_ID="${1:-}"
+DEFAULT_EXTENSION_ID="pdgjpakapfkglkbmcagigepcdjhpoifi"
+EXTENSION_ID="${1:-$DEFAULT_EXTENSION_ID}"
 if [[ ! "$EXTENSION_ID" =~ ^[a-p]{32}$ ]]; then
-  echo "Usage: $0 <chrome-extension-id>" >&2
-  echo "Find the 32-character Extension ID for 'SaveAll (Full)' at chrome://extensions/" >&2
+  echo "Usage: $0 [chrome-extension-id]" >&2
+  echo "Defaults to the fixed SaveAll (Full) Extension ID: $DEFAULT_EXTENSION_ID" >&2
   exit 1
 fi
 

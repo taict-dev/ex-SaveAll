@@ -11,18 +11,19 @@ Facebook, Instagram, TikTok, X, Pinterest, and YouTube thumbnails / direct 360p 
 
 ## Install (one-time)
 
-1. Open `chrome://extensions/`, find **SaveAll (Full)**, and copy its 32-character **Extension ID**.
-2. Run the script for your OS:
+SaveAll (Full) uses a fixed Extension ID (`pdgjpakapfkglkbmcagigepcdjhpoifi`), so you do not need to copy any ID manually.
+
+1. Run the script for your OS:
 
 **Linux / macOS:**
 ```bash
 chmod +x companion/install-native-host.sh
-./companion/install-native-host.sh <EXTENSION_ID>
+./companion/install-native-host.sh
 ```
 
 **Windows (PowerShell):**
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\companion\install-native-host.ps1 -ExtensionId <EXTENSION_ID>
+powershell -ExecutionPolicy Bypass -File .\companion\install-native-host.ps1
 ```
 
-3. Reload **SaveAll (Full)** in `chrome://extensions/` and refresh YouTube.
+2. Reload **SaveAll (Full)** in `chrome://extensions/` and refresh YouTube.
