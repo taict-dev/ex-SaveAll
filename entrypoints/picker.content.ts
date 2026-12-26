@@ -1,3 +1,4 @@
+import { isBilibiliHost, isDouyinHost, type PickMedia } from '../src/core/bilibili-douyin-extractor';
 import { companionDownloadRequest, pickFullPlayer } from '#full-adapters';
 import { isTikTokHost, type TikTokMedia } from '../src/core/tiktok-extractor';
 import { instagramTarget, requestInstagram } from '../src/core/ig-picker';
@@ -39,6 +40,7 @@ type DownloadRequest =
   | ReturnType<typeof companionDownloadRequest>;
 
 const minPickSize = 80;
+const playbackSite = isBilibiliHost(location.hostname) || isDouyinHost(location.hostname);
 const onX = isXHost(location.hostname);
 
 function formatSize(bytes?: number): string {
@@ -598,22 +600,23 @@ async function capturedVideos(tabId: number | undefined, target?: Element): Prom
   }
 }
 
-function tikTokSelection(target: Element): PickedMedia[] {
+function playbackSelection(target: Element): PickedMedia[] {
   const video = target instanceof HTMLVideoElement ? target : largestVisible(target.querySelectorAll('video'));
   const element = video ?? target;
   element.removeAttribute('data-saveall-result');
-  element.dispatchEvent(new Event('saveall-tiktok-pick', { bubbles: true }));
+  element.dispatchEvent(new Event(playbackSite ? 'saveall-playback-pick' : 'saveall-tiktok-pick', { bubbles: true }));
   const result = element.getAttribute('data-saveall-result');
   if (!result) return [];
   element.removeAttribute('data-saveall-result');
   try {
-    const items: TikTokMedia[] = JSON.parse(result);
+    const items: (TikTokMedia & Pick<PickMedia, 'audioUrl'>)[] = JSON.parse(result);
     return items.filter(item => ['video', 'image', 'audio'].includes(item.kind) && typeof item.title === 'string' && typeof item.url === 'string' && /^https?:\/\//i.test(item.url) && httpUrl(item.url))
       .map(item => ({
         kind: item.kind, title: item.title, url: item.url,
+        audioUrl: isBilibiliHost(location.hostname) && item.kind === 'video' && /^https?:\/\//i.test(item.audioUrl ?? '') ? httpUrl(item.audioUrl) : undefined,
         preview: httpUrl(item.preview) ?? (video ? findVideoPreview(video) : undefined),
         duration: item.duration ?? (item.kind === 'video' ? video?.duration : undefined),
-        resolution: deriveVariantLabel(item),
+        resolution: deriveVariantLabel(item) + (item.audioUrl ? ' · Video + Audio' : ''),
       }));
   } catch {
     return [];
@@ -699,12 +702,12 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
     return entries;
   }
   const tiktok = isTikTokHost(location.hostname);
-  const matched = tiktok ? tikTokSelection(target) : [];
+  const matched = tiktok || playbackSite ? playbackSelection(target) : [];
   const selection = matched.length ? matched : tiktok && target.querySelectorAll('[data-player-item-id], article').length > 1 ? [] : scanSelection(target);
   for (const item of selection) {
     if (matched.length) {
       list.append(mediaRow(item, download));
-      if (item.kind === 'video' && item.url && /^https?:\/\//i.test(item.url)) {
+      if (!item.audioUrl && item.kind === 'video' && item.url && /^https?:\/\//i.test(item.url)) {
         list.append(mediaRow({
           kind: 'audio',
           title: item.title,
@@ -722,7 +725,7 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
     entries.push({ url: item.url, kind: item.kind, filename: zipFilename(item, item.url, entries.length + 1) });
   }
   if (!list.childElementCount) list.append(node('p', 'hint', 'No photos or videos here. Pick a different element.'));
-  if (tiktok) {
+  if (tiktok || playbackSite) {
     if (entries.some(entry => entry.kind === 'video')) for (const row of placeholders) row.remove();
     return entries;
   }
@@ -949,14 +952,14 @@ export default defineContentScript({
         if (element instanceof HTMLImageElement) return !mediaOn(element, minPickSize).next().done;
         return withinPickArea(element) && !mediaOn(element, minPickSize).next().done;
       };
-      if (onX) {
+      if (onX || playbackSite) {
         const video = layers.find(layer => layer instanceof HTMLVideoElement);
         if (video) return video;
       }
       const direct = layers.find(hasMediaInside);
       if (direct) return direct;
       for (const { container, media } of nearbyMedia(layers)) {
-        if (hasMediaInside(media)) return story || isTikTokHost(location.hostname) || onX ? media : container;
+        if (hasMediaInside(media)) return story || playbackSite || isTikTokHost(location.hostname) || onX ? media : container;
       }
       if (story) {
         let closest: Element | undefined;

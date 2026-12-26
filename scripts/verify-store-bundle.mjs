@@ -4,6 +4,9 @@ import { join, posix } from 'node:path';
 const directory = process.argv[2] ?? '.output/store-mv3';
 const ALLOWED_STORE_PAGE_HOSTS = new Set([
   '*://*.tiktok.com/*',
+  '*://*.bilibili.com/*',
+  '*://*.b23.tv/*',
+  '*://*.douyin.com/*',
   '*://*.instagram.com/*',
   '*://*.facebook.com/*',
   '*://*.x.com/*',
@@ -19,6 +22,12 @@ const ALLOWED_STORE_HOSTS = new Set([
   '*://*.tiktokcdn.com/*',
   '*://*.tiktokcdn-us.com/*',
   '*://*.byteoversea.com/*',
+  '*://*.bilivideo.com/*',
+  '*://*.bilivideo.cn/*',
+  '*://*.hdslb.com/*',
+  '*://*.douyinvod.com/*',
+  '*://*.douyinpic.com/*',
+  '*://*.byteimg.com/*',
 ]);
 const forbidden = /youtube|youtu\.be|googlevideo|ytimg|ytInitialPlayerResponse|signatureCipher|saveall-player-(?:request|response)|nativeMessaging|com\.saveall\.ytdlp|yt-dlp|QUICK_DOWNLOAD_COMPANION/i;
 const textFile = /\.(?:[cm]?[jt]sx?|json|html?|css|txt|map|svg|xml)$/i;

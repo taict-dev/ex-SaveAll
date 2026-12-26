@@ -1,4 +1,4 @@
-export type MaxResRuleId = 'x' | 'pinterest' | 'reddit' | 'instagram' | 'facebook' | 'shopee';
+export type MaxResRuleId = 'bilibili' | 'x' | 'pinterest' | 'reddit' | 'instagram' | 'facebook' | 'shopee';
 
 export function rewriteToMaxRes(rawUrl: string): { url: string; rewritten: boolean; rule?: MaxResRuleId } {
   const unchanged = { url: rawUrl, rewritten: false };
@@ -20,6 +20,9 @@ export function rewriteToMaxRes(rawUrl: string): { url: string; rewritten: boole
     if (suffix) url.pathname = pathname.slice(0, suffix.index);
     if (name !== 'orig') url.searchParams.set('name', 'orig');
     rule = 'x';
+  } else if (hostname.endsWith('.hdslb.com') && pathname.startsWith('/bfs/')) {
+    url.pathname = pathname.replace(/(\.(?:jpe?g|png|webp|gif))@[^/]+$/i, '$1');
+    rule = 'bilibili';
   } else if (hostname === 'i.pinimg.com') {
     url.pathname = pathname.replace(/^\/\d+x\d*(?:_RS)?\//i, '/originals/');
     rule = 'pinterest';

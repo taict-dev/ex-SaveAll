@@ -20,6 +20,9 @@ export function getOutputDirName(target: BuildTarget): string {
 export function getStorePageMatches(): string[] {
   return [
     '*://*.tiktok.com/*',
+    '*://*.bilibili.com/*',
+    '*://*.b23.tv/*',
+    '*://*.douyin.com/*',
     '*://*.instagram.com/*',
     '*://*.facebook.com/*',
     '*://*.x.com/*',
@@ -38,6 +41,12 @@ export function getStoreHostPermissions(): string[] {
     '*://*.tiktokcdn.com/*',
     '*://*.tiktokcdn-us.com/*',
     '*://*.byteoversea.com/*',
+    '*://*.bilivideo.com/*',
+    '*://*.bilivideo.cn/*',
+    '*://*.hdslb.com/*',
+    '*://*.douyinvod.com/*',
+    '*://*.douyinpic.com/*',
+    '*://*.byteimg.com/*',
   ];
 }
 

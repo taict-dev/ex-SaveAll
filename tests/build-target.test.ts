@@ -14,6 +14,9 @@ import {
 
 const storePageHosts = [
   "*://*.tiktok.com/*",
+  "*://*.bilibili.com/*",
+  "*://*.b23.tv/*",
+  "*://*.douyin.com/*",
   "*://*.instagram.com/*",
   "*://*.facebook.com/*",
   "*://*.x.com/*",
@@ -30,6 +33,12 @@ const storeHosts = [
   "*://*.tiktokcdn.com/*",
   "*://*.tiktokcdn-us.com/*",
   "*://*.byteoversea.com/*",
+  "*://*.bilivideo.com/*",
+  "*://*.bilivideo.cn/*",
+  "*://*.hdslb.com/*",
+  "*://*.douyinvod.com/*",
+  "*://*.douyinpic.com/*",
+  "*://*.byteimg.com/*",
 ].sort();
 
 describe("resolveBuildTarget", () => {
@@ -51,11 +60,11 @@ describe("getOutputDirName", () => {
 });
 
 describe("store access", () => {
-  it("requests exactly the six page hosts and seven media CDNs", () => {
+  it("requests exactly the supported page and CDN hosts", () => {
     expect([...getStoreHostPermissions()].sort()).toStrictEqual(storeHosts);
   });
 
-  it("matches content scripts only to the six page hosts", () => {
+  it("matches content scripts only to the supported page hosts", () => {
     expect([...getStorePageMatches()].sort()).toStrictEqual(storePageHosts);
     expect([...getContentScriptMatches("store")].sort()).toStrictEqual(storePageHosts);
   });

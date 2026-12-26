@@ -1,3 +1,4 @@
+import { isBilibiliHost, isDouyinHost } from '../core/bilibili-douyin-extractor';
 import type { MediaAdapter } from './registry';
 
 export interface ExtractedPlatformMeta {
@@ -47,6 +48,12 @@ function onDomains(...domains: string[]) {
 }
 
 export const SHARED_PLATFORM_ADAPTERS: readonly PlatformAdapter[] = [
+  createPlatformAdapter('bilibili', 'Bilibili', isBilibiliHost, ({ pathname }) => ({
+    postId: pathname.match(/^\/video\/([^/]+)/)?.[1],
+  })),
+  createPlatformAdapter('douyin', 'Douyin', isDouyinHost, ({ pathname, searchParams }) => ({
+    postId: searchParams.get('modal_id') ?? pathname.match(/^\/(?:video|note)\/(\d+)/)?.[1],
+  })),
   createPlatformAdapter('tiktok', 'TikTok', onDomains('tiktok.com'), ({ pathname }) => {
     const author = pathname.match(/^\/@([^/]+)/)?.[1];
     const post = pathname.match(/^\/(?:@[^/]+\/)?(video|photo)\/([^/]+)/);
