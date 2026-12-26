@@ -16,7 +16,7 @@ describe('product gallery', () => {
     expect(productId(new URL('https://m.lazada.com.my/products/name-i123.html'))).toBe('123');
     expect(marketplace('shopee.vn.example.com')).toBeUndefined();
     expect(marketplace('notlazada.vn')).toBeUndefined();
-    expect(pickProduct(target('<div id="pick"></div>'), new URL('https://shopee.vn/search'))).toEqual([]);
+    expect(pickProduct(target('<div id="pick"></div>'), new URL('https://shopee.vn/search'))).toBeUndefined();
   });
 
   it('uses only the matching item and its largest direct video format', () => {
@@ -45,6 +45,16 @@ describe('product gallery', () => {
     </main>`);
     expect(pickProduct(element, lazada)?.map(item => item.url)).toEqual([image, video, image + '?second']);
     expect(pickProduct(element.querySelector('.recommendations img')!, lazada)).toEqual([]);
+  });
+
+  it('allows Lazada/Alibaba video CDN URLs and user review media on product pages', () => {
+    const tbVideo = 'https://cloud.video.taobao.com/play/u/123456/p/1/e/6/t/1/7890.mp4';
+    expect(productUrl(lazada, tbVideo, 'video')).toBe(tbVideo);
+    const page = target(`<main id="pick">
+      <div class="mod-reviews"><img id="rev-img" src="${image}_720x720q80.jpg_.webp"></div>
+      <script type="application/ld+json">${JSON.stringify({ '@type': 'Product', image: [image + '?gallery'] })}</script>
+    </main>`);
+    expect(pickProduct(page.querySelector('#rev-img')!, lazada)?.map(item => item.url)).toEqual([image]);
   });
 
   it('keeps query signatures and rejects malformed or unrelated sources', () => {

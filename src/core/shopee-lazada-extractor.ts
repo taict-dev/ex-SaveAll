@@ -37,9 +37,11 @@ export function productUrl(page: URL, raw: unknown, kind: ProductMedia['kind']) 
   let url: URL;
   try { url = new URL(source, page); } catch { return; }
   if (url.protocol !== 'https:' || url.username || url.password || url.port) return;
-  const cdn = site === 'shopee' ? /(^|\.)(susercontent\.com|shopeemobile\.com)$/ : /(^|\.)(slatic\.net|lazcdn\.com|lazada\.com|alicdn\.com)$/;
+  const cdn = site === 'shopee'
+    ? /(^|\.)(susercontent\.com|shopeemobile\.com)$/
+    : /(^|\.)(slatic\.net|lazcdn\.com|lazada\.com|alicdn\.com|taobao\.com|alibaba\.com)$/;
   if (!cdn.test(url.hostname) && marketplace(url.hostname) !== site) return;
-  if (kind === 'video') return /\.(mp4|webm|m3u8)$/i.test(url.pathname) || (site === 'shopee' && url.hostname.endsWith('.susercontent.com') && url.pathname.startsWith('/api/')) ? url.href : undefined;
+  if (kind === 'video') return /\.(mp4|webm|m3u8)$/i.test(url.pathname) || (site === 'shopee' && url.hostname.endsWith('.susercontent.com') && url.pathname.startsWith('/api/')) || (site === 'lazada' && /(^|\.)(video\.taobao\.com|videocdn\.alibaba\.com)$/i.test(url.hostname)) ? url.href : undefined;
   if (!/^\/file\/[^/]+$|\.(?:jpe?g|png|webp|avif|gif)(?:_[^/]*)?$/i.test(url.pathname)) return;
   return rewriteToMaxRes(url.href).url;
 }
@@ -65,7 +67,7 @@ export function productMedia(page: URL, data: unknown): ProductMedia[] {
       const variants = [...list(obj.formats), ...list(fields(obj.video_info).formats), video];
       const ranked = variants.map(value => {
         const v = fields(value);
-        const url = productUrl(page, v.contentUrl ?? v.video_url ?? v.videoUrl ?? v.url ?? v.play_url ?? value, 'video');
+        const url = productUrl(page, v.contentUrl ?? v.video_url ?? v.videoUrl ?? v.playUrl ?? v.url ?? v.play_url ?? v.hd ?? v.sd ?? value, 'video');
         return { url, width: Number(v.width) || 0 };
       }).filter(v => v.url).sort((a,b) => b.width - a.width);
       const url = ranked[0]?.url;

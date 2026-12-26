@@ -1,6 +1,7 @@
 import { marketplace, productId, productMedia, productUrl, type ProductMedia } from './shopee-lazada-extractor';
 
 const gallerySelector = '#module_item_gallery, .pdp-block__gallery, .pdp-mod-gallery, .product-briefing-left, .product-gallery, [data-testid="product-gallery"], [data-sqe="product_images"], [data-sqe="product_image"]';
+const reviewSelector = '#module_product_review, .mod-reviews, .pdp-mod-review, .review-list, .item-review, [class*="review" i]';
 const excluded = '[data-sqe="item"], .shopee-search-item-result__item, .product-card, [data-qa-locator="product-item"], [class*="recommend" i], [id*="recommend" i], [class*="related-product" i]';
 
 function foreignCard(element: Element, page: URL) {
@@ -38,9 +39,15 @@ function domMedia(root: Element, page: URL) {
 
 export function pickProduct(target: Element, page: URL) {
   if (!marketplace(page.hostname)) return;
-  if (!productId(page) || foreignCard(target, page)) return [];
-  const gallery = target.closest(gallerySelector) ?? target.querySelector(gallerySelector);
+  if (!productId(page)) return;
+  if (foreignCard(target, page)) return [];
+  const review = target.closest(reviewSelector);
   const direct = target.matches('img,video,[style*="background"]');
+  if (review && !target.closest(gallerySelector)) {
+    const dom = domMedia(direct ? target : review, page);
+    return dom.length ? dom : undefined;
+  }
+  const gallery = target.closest(gallerySelector) ?? target.querySelector(gallerySelector);
   const dom = gallery || direct ? domMedia(gallery ?? target, page) : [];
   const json: ProductMedia[] = [];
   for (const script of target.ownerDocument.querySelectorAll('script[type="application/ld+json"], script[type="application/json"], script#__NEXT_DATA__, script[type="application/json+shopee"], script[type="application/json+shopee-state"]')) {
@@ -49,7 +56,7 @@ export function pickProduct(target: Element, page: URL) {
   const key = (item: ProductMedia) => item.url.replace(/^https:\/\/[^/]+\/file\//, '/file/');
   const jsonKeys = new Set(json.map(key));
   const matched = dom.some(item => jsonKeys.has(key(item)));
-  if (!gallery && direct && !matched && dom.length) return json.length ? [] : dom;
+  if (!gallery && direct && !matched && dom.length) return dom;
   const unique = new Map<string, ProductMedia>();
   for (const item of [...dom, ...json]) {
     if (!unique.has(key(item))) unique.set(key(item), item);
