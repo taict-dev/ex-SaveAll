@@ -10,6 +10,7 @@ import { extractFacebookVideoId, extractPosterToken, isFacebookHost, type Facebo
 import { isXHost } from '../src/core/x-extractor';
 import { tweetTitle, xStreams } from '../src/core/x-picker';
 import { isPinterestHost } from '../src/core/pinterest-extractor';
+import { pickProduct } from '../src/core/shopee-lazada-picker';
 import { resolvePin, selectedPin } from '../src/core/pinterest-picker';
 import { rewriteToMaxRes } from '../src/core/max-res-rewriter';
 import { buildCanonicalMediaKey, classifyMediaKind, deriveVariantLabel, sanitizeFilename, stripByteRangeParams } from '../src/core/media-resolver';
@@ -706,7 +707,8 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
   }
   const tiktok = isTikTokHost(location.hostname);
   const matched = tiktok ? tikTokSelection(target) : [];
-  const selection = matched.length ? matched : tiktok && target.querySelectorAll('[data-player-item-id], article').length > 1 ? [] : scanSelection(target);
+  const product = pickProduct(target, new URL(location.href));
+  const selection: Iterable<PickedMedia> = product?.map(item => ({ ...item, title: document.title, resolution: '' })) ?? (matched.length ? matched : tiktok && target.querySelectorAll('[data-player-item-id], article').length > 1 ? [] : scanSelection(target));
   for (const item of selection) {
     if (matched.length) {
       list.append(mediaRow(item, download));
