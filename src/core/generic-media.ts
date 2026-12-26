@@ -8,6 +8,12 @@ export function httpUrl(value: string | null | undefined, base = document.baseUR
   }
 }
 
+export function dataImageUrl(value: string | null | undefined): string | undefined {
+  if (!value?.trim()) return;
+  const trimmed = value.trim();
+  if (/^data:image\/(?:jpe?g|png|webp|gif|avif|bmp);base64,[a-z0-9+/=\s]+$/i.test(trimmed)) return trimmed;
+}
+
 type Attributes = Pick<Element, 'getAttribute'>;
 
 export function bestSrcset(sets: Iterable<string | null>, base: string, displayWidth: number) {
@@ -50,7 +56,8 @@ export function selectImage(img: Attributes & { currentSrc: string }, sources: A
       if (url) return url;
     }
   }
-  return httpUrl(img.currentSrc, base) ?? httpUrl(img.getAttribute('src'), base);
+  return httpUrl(img.currentSrc, base) ?? httpUrl(img.getAttribute('src'), base)
+    ?? dataImageUrl(img.currentSrc) ?? dataImageUrl(img.getAttribute('src'));
 }
 
 export function bestImage(img: HTMLImageElement) {

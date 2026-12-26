@@ -85,4 +85,11 @@ describe('native media', () => {
     expect(rewriteToMaxRes('https://lh3.googleusercontent.com/a/token=s96-c').url)
       .toBe('https://lh3.googleusercontent.com/a/token=s0');
   });
+
+  it('falls back to raster base64 data images when no http source exists', () => {
+    const jpg = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+    const svg = 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=';
+    expect(selectImage({ currentSrc: jpg, getAttribute: () => jpg }, [], base, 100)).toBe(jpg);
+    expect(selectImage({ currentSrc: svg, getAttribute: () => svg }, [], base, 100)).toBeUndefined();
+  });
 });
