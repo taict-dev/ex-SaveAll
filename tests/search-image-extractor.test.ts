@@ -66,4 +66,22 @@ describe('search-image-extractor', () => {
       rule: 'wikimedia',
     });
   });
+
+  it('skips gstatic thumbnail and mosaic data-id when resolving live Google Images 2026 scripts', () => {
+    const { document } = parseHTML(`
+      <div data-id="mosaic">
+        <div data-docid="vnL6pGZ2EuwxTM">
+          <img id="g" src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ95">
+        </div>
+      </div>
+      <script>
+        var x = [0,"vnL6pGZ2EuwxTM",["https://encrypted-tbn0.gstatic.com/images?q\\u003dtbn:ANd9GcQ95\\u0026s\\u003d10",475,645],["https://cdn-media.sforum.vn/storage/app/media/meme.jpg",531,720],null];
+      </script>
+    `);
+    expect(resolveSearchImage(document.querySelector('#g')!, 'https://www.google.com/search?q=meme&udm=2')).toEqual({
+      url: 'https://cdn-media.sforum.vn/storage/app/media/meme.jpg',
+      height: 531,
+      width: 720,
+    });
+  });
 });

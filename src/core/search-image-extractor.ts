@@ -94,27 +94,53 @@ function highResAttrOn(element: Element, base: string): SearchImageMatch | undef
   return undefined;
 }
 
+function collectGoogleDocIds(element: Element): string[] {
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  let current: Element | null = element;
+  while (current) {
+    for (const attr of ['data-docid', 'data-tbnid', 'data-id']) {
+      const val = current.getAttribute(attr)?.trim();
+      if (val && val.length >= 8 && !seen.has(val)) {
+        seen.add(val);
+        ids.push(val);
+      }
+    }
+    current = current.parentElement;
+  }
+  return ids;
+}
+
 function googleScriptFallback(element: Element, base: string): SearchImageMatch | undefined {
-  const container = element.closest('[data-id], [data-docid], [data-tbnid]');
-  const docId = container?.getAttribute('data-id')
-    ?? container?.getAttribute('data-docid')
-    ?? container?.getAttribute('data-tbnid');
-  if (!docId || docId.length < 4) return undefined;
-  const escaped = docId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const pattern = new RegExp(`"${escaped}"[\\s\\S]{0,600}?\\["(https?:\\/\\/[^"\\\\]+)"\\s*,\\s*(\\d{2,5})\\s*,\\s*(\\d{2,5})\\]`);
+  const docIds = collectGoogleDocIds(element);
+  if (!docIds.length) return undefined;
   const doc = element.ownerDocument;
-  for (const script of doc.querySelectorAll('script')) {
-    const text = script.textContent;
-    if (!text || !text.includes(docId)) continue;
-    const match = pattern.exec(text);
-    if (!match) continue;
-    const url = safeHttpUrl(match[1].replace(/\\u003d/gi, '=').replace(/\\u0026/gi, '&'), base);
-    if (!url || /gstatic\.com|googleusercontent\.com\/proxy/i.test(url)) continue;
-    return {
-      url,
-      height: positiveInt(match[2]),
-      width: positiveInt(match[3]),
-    };
+  const scripts = [...doc.querySelectorAll('script')];
+  const pairRe = /\[\s*"(https?:\/\/[^"\\]+(?:\\u[0-9a-fA-F]{4}[^"\\]*)*)"\s*,\s*(\d{2,5})\s*,\s*(\d{2,5})\s*\]/g;
+
+  for (const docId of docIds) {
+    const marker = `"${docId}"`;
+    for (const script of scripts) {
+      const text = script.textContent;
+      if (!text || !text.includes(marker)) continue;
+      let start = text.indexOf(marker);
+      while (start !== -1) {
+        const slice = text.slice(start + marker.length, start + marker.length + 1200);
+        pairRe.lastIndex = 0;
+        let match: RegExpExecArray | null;
+        while ((match = pairRe.exec(slice)) !== null) {
+          const decoded = match[1].replace(/\\u003d/gi, '=').replace(/\\u0026/gi, '&').replace(/\\\//g, '/');
+          const url = safeHttpUrl(decoded, base);
+          if (!url || /gstatic\.com|googleusercontent\.com\/proxy/i.test(url)) continue;
+          return {
+            url,
+            height: positiveInt(match[2]),
+            width: positiveInt(match[3]),
+          };
+        }
+        start = text.indexOf(marker, start + marker.length);
+      }
+    }
   }
   return undefined;
 }
