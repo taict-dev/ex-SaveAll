@@ -188,15 +188,13 @@ async function findExtension(cdp, endpoint) {
 
 async function verifyPopup(page) {
   const view = await until('popup render', () => page.evaluate(() => {
-    const alert = document.querySelector('[role="alert"]:not([hidden])');
-    if (alert) return { error: alert.innerText };
-    const media = document.querySelector('.media');
-    if (!media?.firstElementChild || media.innerText.includes('Loading media')) return null;
     const heading = document.querySelector('h1');
-    return { heading: heading?.checkVisibility() ? heading.innerText.trim() : '' };
+    const pick = document.querySelector('button.pick');
+    if (!heading?.checkVisibility() || !pick?.checkVisibility()) return null;
+    return { heading: heading.innerText.trim(), pick: pick.innerText.trim() };
   }));
-  assert.equal(view.error, undefined, view.error);
   assert.equal(view.heading, 'SaveAll', 'Missing visible SaveAll heading');
+  assert.equal(view.pick, 'Pick media', 'Missing Pick media button');
   assert.deepEqual(page.errors, [], page.errors[0]);
 }
 

@@ -1,0 +1,72 @@
+const dict = {
+  en: {
+    nav_features: 'Features',
+    nav_compare: 'Store vs Full',
+    nav_setup: '4K/8K Setup',
+    nav_privacy: 'Privacy',
+    hero_pill: '100% Free · Local-first',
+    hero_title: 'Pick the exact media, save it at max quality.',
+    hero_sub: 'Tap <strong>Ctrl × 2</strong> or click the extension icon, point at any photo or video — SaveAll grabs the sharpest stream and muxes Video + Audio locally on your machine.',
+    cta_full: 'Download Full (GitHub)',
+    cta_store: 'Compare Store build',
+    hero_meta: 'Chrome, Edge, Brave, Chromium · No ads · No tracking',
+    mock_lead: 'Select any photo or video directly on the page.',
+    mock_btn: 'Pick media',
+    mock_sc_title: 'Quick shortcut',
+    mock_sc_desc: 'Tap Ctrl twice anywhere to toggle Pick mode.',
+    feat_heading: 'Simpler, faster, only what you need',
+    f1_title: '1-click Pick & Ctrl × 2',
+    f1_desc: 'No noisy auto-scan lists. Point directly at the photo, video, Story, or chat clip you want — see thumbnail, duration, and file size instantly.',
+    f2_title: 'Original quality & 4K / 8K',
+    f2_desc: 'Prefers Max-Res images and highest-bitrate video. Full build reads every available 8K, 4K, 2K, 1080p, 720p, 480p, and Audio M4A tier on YouTube.',
+    f3_title: 'Local Video + Audio muxing',
+    f3_desc: 'Merges separate video and audio streams into a playable MP4 right inside your browser. Zero relay servers.',
+    plat_label: 'Supported platforms:',
+    cmp_heading: 'Store vs Full build',
+    cmp_col_feat: 'Feature',
+    cmp_r1: 'Pick media + Ctrl × 2 shortcut',
+    cmp_r2: 'Facebook, Instagram, TikTok, X, Pinterest',
+    cmp_r3: 'Local Video + Audio MP4 muxing',
+    cmp_r4: 'YouTube (Thumbnail, direct 360p, HD/4K/8K via companion)',
+    cmp_r5: 'Extra install on first run',
+    cmp_none: 'None',
+    cmp_opt: 'Optional (YouTube HD/4K/8K only)',
+    setup_heading: 'One-time companion setup for YouTube 4K / 8K',
+    setup_lead: 'Facebook, Instagram, TikTok, X, Pinterest, and YouTube 360p / Thumbnail download directly without this step. Run once if you want free local 480p–8K downloads.',
+    copy: 'Copy',
+    copied: 'Copied',
+    setup_note: 'The script checks/installs <code>yt-dlp</code> (requires Node.js 18+; <code>ffmpeg</code> recommended). Copy <code>&lt;EXTENSION_ID&gt;</code> from <code>chrome://extensions/</code> → SaveAll (Full), then reload the extension.',
+    priv_heading: 'Local-only privacy',
+    priv_desc: 'SaveAll processes everything locally inside your browser and computer. No accounts, no URLs sent to external servers, no telemetry, no ads.',
+  },
+};
+
+const originals = new Map();
+let lang = 'vi';
+
+const toggle = document.getElementById('langToggle');
+toggle?.addEventListener('click', () => {
+  lang = lang === 'vi' ? 'en' : 'vi';
+  document.documentElement.lang = lang;
+  toggle.textContent = lang === 'vi' ? 'EN' : 'VI';
+  document.querySelectorAll('[data-i18n]').forEach((el) => {
+    const key = el.dataset.i18n;
+    if (!originals.has(el)) originals.set(el, el.innerHTML);
+    el.innerHTML = lang === 'en' ? (dict.en[key] ?? originals.get(el)) : originals.get(el);
+  });
+});
+
+document.querySelectorAll('.copy-btn').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const target = document.getElementById(btn.dataset.copy);
+    if (!target) return;
+    try {
+      await navigator.clipboard.writeText(target.textContent ?? '');
+      const prev = btn.textContent;
+      btn.textContent = lang === 'en' ? dict.en.copied : 'Đã chép';
+      setTimeout(() => { btn.textContent = prev; }, 1400);
+    } catch {
+      btn.textContent = 'Ctrl+C';
+    }
+  });
+});

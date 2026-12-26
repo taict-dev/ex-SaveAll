@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SaveAll — Tải nhanh ảnh &amp; video gốc, miễn phí 100%</title>
+  <meta name="description" content="SaveAll là tiện ích trình duyệt miễn phí giúp chọn và tải ảnh, video gốc chất lượng cao từ Facebook, Instagram, TikTok, X, Pinterest và YouTube (bản Full). Xử lý 100% cục bộ.">
+  <meta property="og:title" content="SaveAll — Pick &amp; download media in original quality">
+  <meta property="og:description" content="Free, local-first browser extension. Tap Ctrl twice, pick any photo or video, save in max resolution.">
+  <meta property="og:url" content="https://saveall.taict.dev">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23087568'/%3E%3Cpath d='M16 7v12m0 0-5-5m5 5 5-5M8 23h16' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand" href="#">
+        <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
+          <rect width="32" height="32" rx="8" fill="#087568"></rect>
+          <path d="M16 7v12m0 0-5-5m5 5 5-5M8 23h16" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"></path>
+        </svg>
+        <span>SaveAll</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#features" data-i18n="nav_features">Tính năng</a>
+        <a href="#compare" data-i18n="nav_compare">Store vs Full</a>
+        <a href="#companion" data-i18n="nav_setup">Cài đặt 4K/8K</a>
+        <a href="#privacy" data-i18n="nav_privacy">Quyền riêng tư</a>
+        <button id="langToggle" class="lang-btn" type="button" aria-label="Switch language">EN</button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <span class="pill" data-i18n="hero_pill">Miễn phí 100% · Xử lý cục bộ</span>
+          <h1 data-i18n="hero_title">Chọn đúng media, tải ở độ phân giải tối đa.</h1>
+          <p class="hero-sub" data-i18n="hero_sub">Nhấn <strong>Ctrl × 2</strong> hoặc bấm icon extension, trỏ vào ảnh/video cần lấy — SaveAll tự tách luồng nét nhất và ghép Video + Audio ngay trên máy của bạn.</p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="https://github.com/taict-dev/downloadall-releases/releases/latest" target="_blank" rel="noreferrer noopener" data-i18n="cta_full">Tải bản Full (GitHub)</a>
+            <a class="btn btn-secondary" href="#compare" data-i18n="cta_store">Xem bản Store</a>
+          </div>
+          <p class="hero-meta" data-i18n="hero_meta">Hỗ trợ Chrome, Edge, Brave, Chromium · Không quảng cáo · Không theo dõi</p>
+        </div>
+
+        <div class="mockup" aria-label="SaveAll Popup Preview">
+          <div class="mockup-head">
+            <div class="mockup-brand">
+              <strong>SaveAll</strong>
+              <span class="mini-badge">Full</span>
+            </div>
+          </div>
+          <div class="mockup-body">
+            <p class="mockup-lead" data-i18n="mock_lead">Chọn trực tiếp ảnh hoặc video ngay trên trang.</p>
+            <div class="mockup-btn" data-i18n="mock_btn">Pick media</div>
+            <div class="mockup-shortcut">
+              <div class="keys"><kbd>Ctrl</kbd><span>×2</span></div>
+              <div>
+                <strong data-i18n="mock_sc_title">Phím tắt nhanh</strong>
+                <span data-i18n="mock_sc_desc">Nhấn Ctrl 2 lần liên tiếp để bật/tắt Pick.</span>
+              </div>
+            </div>
+          </div>
+          <div class="mockup-foot">
+            <span>100% local · Free</span>
+            <span class="accent">saveall.taict.dev</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="container">
+        <h2 data-i18n="feat_heading">Gọn hơn, nhanh hơn, đúng thứ bạn cần</h2>
+        <div class="grid-3">
+          <article class="card">
+            <h3 data-i18n="f1_title">Pick 1 chạm &amp; Ctrl × 2</h3>
+            <p data-i18n="f1_desc">Không còn danh sách rác tự quét. Trỏ đúng ảnh, video, Stories hay tin nhắn cần tải — hiện ngay thumbnail, thời lượng và dung lượng.</p>
+          </article>
+          <article class="card">
+            <h3 data-i18n="f2_title">Chất lượng gốc &amp; 4K / 8K</h3>
+            <p data-i18n="f2_desc">Ưu tiên ảnh gốc Max-Res và luồng video nét nhất. Bản Full đọc đủ mọi mức 8K, 4K, 2K, 1080p, 720p, 480p và Audio M4A trên YouTube.</p>
+          </article>
+          <article class="card">
+            <h3 data-i18n="f3_title">Ghép Video + Audio cục bộ</h3>
+            <p data-i18n="f3_desc">Tự động ghép các luồng hình và tiếng rời thành file MP4 có đầy đủ âm thanh ngay trong trình duyệt. Không qua máy chủ trung gian.</p>
+          </article>
+        </div>
+
+        <div class="platforms">
+          <span class="plat-label" data-i18n="plat_label">Nền tảng hỗ trợ:</span>
+          <span class="chip">Facebook</span>
+          <span class="chip">Instagram</span>
+          <span class="chip">TikTok</span>
+          <span class="chip">X (Twitter)</span>
+          <span class="chip">Pinterest</span>
+          <span class="chip chip-full">YouTube (Full)</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="compare" class="section section-alt">
+      <div class="container">
+        <h2 data-i18n="cmp_heading">So sánh bản Store và bản Full</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="cmp_col_feat">Tính năng</th>
+                <th>Store</th>
+                <th>Full (GitHub)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td data-i18n="cmp_r1">Pick media + phím tắt Ctrl × 2</td>
+                <td>✓</td>
+                <td>✓</td>
+              </tr>
+              <tr>
+                <td data-i18n="cmp_r2">Facebook, Instagram, TikTok, X, Pinterest</td>
+                <td>✓</td>
+                <td>✓</td>
+              </tr>
+              <tr>
+                <td data-i18n="cmp_r3">Ghép Video + Audio MP4 cục bộ</td>
+                <td>✓</td>
+                <td>✓</td>
+              </tr>
+              <tr>
+                <td data-i18n="cmp_r4">YouTube (Thumbnail, 360p trực tiếp, HD/4K/8K qua companion)</td>
+                <td>—</td>
+                <td>✓</td>
+              </tr>
+              <tr>
+                <td data-i18n="cmp_r5">Yêu cầu cài thêm khi mới dùng</td>
+                <td data-i18n="cmp_none">Không cần</td>
+                <td data-i18n="cmp_opt">Tùy chọn (chỉ cho YouTube HD/4K/8K)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="companion" class="section">
+      <div class="container">
+        <h2 data-i18n="setup_heading">Cài companion 1 chạm cho YouTube 4K / 8K</h2>
+        <p class="section-lead" data-i18n="setup_lead">Facebook, Instagram, TikTok, X, Pinterest và YouTube 360p / Thumbnail tải thẳng không cần bước này. Chỉ chạy 1 lần nếu bạn muốn tải YouTube từ 480p đến 8K miễn phí ngay trên máy.</p>
+        <div class="code-grid">
+          <div class="code-card">
+            <div class="code-head">
+              <strong>Linux / macOS</strong>
+              <button class="copy-btn" type="button" data-copy="cmd-unix" data-i18n="copy">Sao chép</button>
+            </div>
+            <pre><code id="cmd-unix">chmod +x companion/install-native-host.sh
+./companion/install-native-host.sh &lt;EXTENSION_ID&gt;</code></pre>
+          </div>
+          <div class="code-card">
+            <div class="code-head">
+              <strong>Windows (PowerShell)</strong>
+              <button class="copy-btn" type="button" data-copy="cmd-win" data-i18n="copy">Sao chép</button>
+            </div>
+            <pre><code id="cmd-win">powershell -ExecutionPolicy Bypass -File .\companion\install-native-host.ps1 -ExtensionId &lt;EXTENSION_ID&gt;</code></pre>
+          </div>
+        </div>
+        <p class="setup-note" data-i18n="setup_note">Script tự kiểm tra/cài <code>yt-dlp</code> (cần Node.js 18+ và nên có <code>ffmpeg</code>). Lấy <code>&lt;EXTENSION_ID&gt;</code> tại <code>chrome://extensions/</code> → SaveAll (Full), sau đó Reload extension.</p>
+      </div>
+    </section>
+
+    <section id="privacy" class="section section-alt">
+      <div class="container privacy-box">
+        <h2 data-i18n="priv_heading">Quyền riêng tư tuyệt đối</h2>
+        <p data-i18n="priv_desc">SaveAll xử lý 100% cục bộ trong trình duyệt và máy tính của bạn. Không có tài khoản, không gửi URL/lịch sử tải về máy chủ bên ngoài, không telemetry, không quảng cáo.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>© 2026 SaveAll · saveall.taict.dev</span>
+      <a href="https://github.com/taict-dev/downloadall-releases" target="_blank" rel="noreferrer noopener">GitHub Releases</a>
+    </div>
+  </footer>
+
+  <script src="./app.js"></script>
+</body>
+</html>
