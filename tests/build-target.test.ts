@@ -14,6 +14,9 @@ import {
 
 const storePageHosts = [
   "*://*.tiktok.com/*",
+  "*://*.bilibili.com/*",
+  "*://*.b23.tv/*",
+  "*://*.douyin.com/*",
   "*://*.instagram.com/*",
   "*://*.threads.net/*",
   "*://*.threads.com/*",
@@ -59,6 +62,12 @@ const storeHosts = [
   "*://*.tiktokcdn.com/*",
   "*://*.tiktokcdn-us.com/*",
   "*://*.byteoversea.com/*",
+  "*://*.bilivideo.com/*",
+  "*://*.bilivideo.cn/*",
+  "*://*.hdslb.com/*",
+  "*://*.douyinvod.com/*",
+  "*://*.douyinpic.com/*",
+  "*://*.byteimg.com/*",
 ].sort();
 
 describe("resolveBuildTarget", () => {

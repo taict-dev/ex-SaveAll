@@ -1,6 +1,8 @@
 import { isRedditHost } from "../src/core/reddit-extractor";
 import { redditResponse, rememberReddit, resolveReddit } from "../src/core/reddit-sniffer";
 import { isThreadsHost } from "../src/core/threads-extractor";
+import { cachePlayback, observesPlayback, resolvePlaybackPick } from "../src/adapters/bilibili-douyin-main";
+import { isBilibiliHost, isDouyinHost } from "../src/core/bilibili-douyin-extractor";
 import { installFullPlayer } from "#full-adapters";
 import { isTikTokHost } from "../src/core/tiktok-extractor";
 import { cacheTikTokResponse, resolveTikTokPick } from "../src/adapters/tiktok-main";
@@ -261,6 +263,7 @@ function hookFetch() {
           if (redditResponse(url)) return response.clone().text().then(rememberReddit);
           if (isXGraphql(url)) return response.clone().text().then(rememberXResponse);
           if (!/json|text|javascript/i.test(contentType ?? "") && !url.includes("/api/graphql")) return;
+          if (observesPlayback(url)) return response.clone().text().then(text => cachePlayback(url, text));
           if (isTikTokHost(location.hostname) && url.includes("/api/")) return response.clone().text().then(cacheTikTokResponse);
           if ((isInstagramHost(location.hostname) || isThreadsHost(location.hostname)) && /\/(?:api|graphql)\b/.test(url)) return response.clone().text().then(rememberInstagram);
           if (isPinterestHost(location.href) && isPinterestHost(url) && (/json/i.test(contentType ?? "") || /graphql|\/resource\//i.test(url))) {
@@ -284,6 +287,10 @@ function hookXhr() {
     if (event.type !== "load" && this.readyState !== XMLHttpRequest.HEADERS_RECEIVED) return;
     if (event.type === "load") {
       observe(() => {
+        if (observesPlayback(this.responseURL) && ["", "text", "json"].includes(this.responseType)) {
+          cachePlayback(this.responseURL, this.response);
+          return;
+        }
         if (isTikTokHost(location.hostname) && this.responseURL.includes("/api/")) {
           if (["", "text", "json"].includes(this.responseType)) cacheTikTokResponse(this.response);
           return;
@@ -365,6 +372,7 @@ export default defineContentScript({
     if (Reflect.has(window, installed)) return;
     if (!Reflect.defineProperty(window, installed, { value: true })) return;
     if (__BUILD_TARGET__ === "full") observe(installFullPlayer);
+    if (isBilibiliHost(location.hostname) || isDouyinHost(location.hostname)) window.addEventListener("saveall-playback-pick", event => observe(() => resolvePlaybackPick(event)), true);
     if (isTikTokHost(location.hostname)) window.addEventListener("saveall-tiktok-pick", event => observe(() => resolveTikTokPick(event)), true);
     observe(hookFetch);
     observe(hookXhr);
