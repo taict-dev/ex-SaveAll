@@ -30,7 +30,10 @@ it('pairs the highest resolution Short with the best MP4 audio and its actual po
 
 it('keeps progressive sound when adaptive audio is missing', () => {
   const result = extractYouTube({ videoDetails, streamingData: { formats, adaptiveFormats: [video] } }, id);
-  expect(result?.items[0]).toMatchObject({ url: progressive.url, resolution: '360p', audioUrl: undefined });
+  expect(result?.items).toEqual(expect.arrayContaining([
+    expect.objectContaining({ url: progressive.url, resolution: '360p', audioUrl: undefined }),
+    expect.objectContaining({ companionQuality: '1920' }),
+  ]));
 });
 
 it('ignores a stale initial response after navigation', () => {
@@ -44,7 +47,7 @@ it.each([
   { ...video, url: 'https://googlevideo.com.example.org/videoplayback' },
 ])('falls back to local companion items plus thumbnail for an unsupported stream %#', stream => {
   const result = extractYouTube({ videoDetails, streamingData: { adaptiveFormats: [stream, audio] } }, id);
-  expect(result?.items.some(item => item.companionQuality === 'best')).toBe(true);
+  expect(result?.items.some(item => Boolean(item.companionQuality) && item.kind === 'video')).toBe(true);
   expect(result?.items.some(item => item.kind === 'image' && item.url === preview)).toBe(true);
   expect(result?.hint).toContain('companion');
 });
@@ -58,6 +61,40 @@ it('keeps direct progressive MP4 with n query param and offers companion HD for 
   expect(result?.items.some(item => item.url === nProgressive.url && item.resolution === '360p')).toBe(true);
   expect(result?.items.some(item => item.companionQuality === '1080')).toBe(true);
   expect(result?.hint).toContain('companion');
+});
+
+it('lists dynamic 8K/4K/2K/1080p/720p/480p tiers from adaptiveFormats with estimated sizes', () => {
+  const result = extractYouTube({
+    videoDetails,
+    streamingData: {
+      formats: [{ ...progressive, url: progressive.url + '&n=abc123' }],
+      serverAbrStreamingUrl: 'https://r1.googlevideo.com/videoplayback',
+      adaptiveFormats: [
+        { mimeType: 'video/mp4', width: 7680, height: 4320, qualityLabel: '4320p', contentLength: '9000' },
+        { mimeType: 'video/webm', width: 3840, height: 2160, qualityLabel: '2160p', contentLength: '4000' },
+        { mimeType: 'video/mp4', width: 3840, height: 2160, qualityLabel: '2160p', contentLength: '3500' },
+        { mimeType: 'video/mp4', width: 2560, height: 1440, qualityLabel: '1440p', contentLength: '2000' },
+        { mimeType: 'video/mp4', width: 1920, height: 1080, qualityLabel: '1080p', contentLength: '1000' },
+        { mimeType: 'video/mp4', width: 1280, height: 720, qualityLabel: '720p', contentLength: '500' },
+        { mimeType: 'video/mp4', width: 854, height: 480, qualityLabel: '480p', contentLength: '250' },
+        { mimeType: 'audio/mp4', contentLength: '100', bitrate: 128000 },
+      ],
+    },
+  }, id);
+  expect(result?.items.filter(i => i.companionQuality).map(i => ({
+    q: i.companionQuality,
+    r: i.resolution,
+    s: i.sizeBytes,
+  }))).toEqual([
+    { q: '4320', r: '8K (4320p) MP4 · yt-dlp', s: 9100 },
+    { q: '2160', r: '4K (2160p) MP4 · yt-dlp', s: 3600 },
+    { q: '1440', r: '2K (1440p) MP4 · yt-dlp', s: 2100 },
+    { q: '1080', r: '1080p MP4 · yt-dlp', s: 1100 },
+    { q: '720', r: '720p MP4 · yt-dlp', s: 600 },
+    { q: '480', r: '480p MP4 · yt-dlp', s: 350 },
+    { q: 'audio', r: 'Audio M4A · yt-dlp', s: 100 },
+  ]);
+  expect(result?.items.some(i => i.resolution === '360p' && !i.companionQuality)).toBe(true);
 });
 
 it('blocks licensed responses even when a direct format exists', () => {

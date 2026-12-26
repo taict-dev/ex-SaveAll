@@ -40,7 +40,7 @@ type Item = {
   sizeBytes?: number;
   url?: string;
   audioUrl?: string;
-  companionQuality?: 'best' | '1080' | '720' | 'audio';
+  companionQuality?: 'best' | 'audio' | `${number}`;
 };
 
 function direct(format: Format, kind: 'audio' | 'video') {
@@ -49,6 +49,100 @@ function direct(format: Format, kind: 'audio' | 'video') {
   const url = URL.parse(format.url);
   return url?.protocol === 'https:' && /(^|\.)googlevideo\.com$/.test(url.hostname)
     && url.pathname === '/videoplayback' && !url.searchParams.has('range');
+}
+
+function formatHeight(format: Format) {
+  return format.height || parseInt(format.qualityLabel ?? '', 10) || 0;
+}
+
+function tierHeight(format: Format) {
+  const labelHeight = parseInt(format.qualityLabel ?? '', 10) || 0;
+  if (labelHeight > 0) return labelHeight;
+  if (format.width && format.height) return Math.min(format.width, format.height);
+  return format.height || 0;
+}
+
+function tierLabel(format: Format) {
+  const label = format.qualityLabel?.trim();
+  const tier = tierHeight(format);
+  const base = label || (tier ? `${tier}p` : 'HD');
+  if (tier >= 4320) return /^8k/i.test(base) ? base : `8K (${base})`;
+  if (tier >= 2160) return /^4k/i.test(base) ? base : `4K (${base})`;
+  if (tier >= 1440) return /^2k/i.test(base) ? base : `2K (${base})`;
+  return base;
+}
+
+function buildCompanionItems(
+  adaptive: Format[],
+  watchUrl: string,
+  title: string,
+  preview: string | undefined,
+  duration: number | undefined,
+): Item[] {
+  const audioFormats = adaptive.filter(f =>
+    f.mimeType?.startsWith('audio/') && !f.drmFamilies?.length && !f.drmTrackType);
+  const bestAudio = audioFormats.sort((a, b) =>
+    Number(!!b.audioTrack?.audioIsDefault) - Number(!!a.audioTrack?.audioIsDefault)
+    || Number(b.mimeType?.split(';')[0] === 'audio/mp4') - Number(a.mimeType?.split(';')[0] === 'audio/mp4')
+    || bitrate(a, b))[0];
+  const audioBytes = Number(bestAudio?.contentLength) || 0;
+
+  const byHeight = new Map<number, Format>();
+  for (const format of adaptive) {
+    if (!format.mimeType?.startsWith('video/') || format.drmFamilies?.length || format.drmTrackType) continue;
+    const height = formatHeight(format);
+    if (height < 144) continue;
+    const current = byHeight.get(height);
+    if (!current) {
+      byHeight.set(height, format);
+      continue;
+    }
+    const isMp4 = format.mimeType.split(';')[0] === 'video/mp4';
+    const currentIsMp4 = current.mimeType?.split(';')[0] === 'video/mp4';
+    if ((isMp4 && !currentIsMp4)
+      || (isMp4 === currentIsMp4 && (format.bitrate ?? 0) > (current.bitrate ?? 0))) {
+      byHeight.set(height, format);
+    }
+  }
+
+  const audioItem: Item = {
+    kind: 'audio',
+    title,
+    url: watchUrl,
+    companionQuality: 'audio',
+    preview,
+    duration,
+    resolution: 'Audio M4A · yt-dlp',
+    sizeBytes: audioBytes > 0 && Number.isSafeInteger(audioBytes) ? audioBytes : undefined,
+  };
+
+  if (byHeight.size === 0) {
+    return [
+      { kind: 'video', title, url: watchUrl, companionQuality: 'best', preview, duration, resolution: 'Best MP4 · yt-dlp' },
+      { kind: 'video', title, url: watchUrl, companionQuality: '1080', preview, duration, resolution: '1080p MP4 · yt-dlp' },
+      { kind: 'video', title, url: watchUrl, companionQuality: '720', preview, duration, resolution: '720p MP4 · yt-dlp' },
+      audioItem,
+    ];
+  }
+
+  const heights = [...byHeight.keys()].sort((a, b) => b - a);
+  return [
+    ...heights.map<Item>((height) => {
+      const format = byHeight.get(height)!;
+      const totalBytes = (Number(format.contentLength) || 0) + audioBytes;
+      return {
+        kind: 'video',
+        title,
+        url: watchUrl,
+        companionQuality: `${height}`,
+        preview,
+        duration,
+        resolution: `${tierLabel(format)} MP4 · yt-dlp`,
+        sizeBytes: totalBytes > 0 && Number.isSafeInteger(totalBytes) ? totalBytes : undefined,
+      };
+    }),
+    audioItem,
+  ];
 }
 
 function pixels(format: Format) {
@@ -91,12 +185,7 @@ export function extractYouTube(response: PlayerResponse, id: string) {
   candidates.sort((a, b) => pixels(b.video) - pixels(a.video) || bitrate(a.video, b.video));
   const duration = Number(details.lengthSeconds) || undefined;
   const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`;
-  const companionItems: Item[] = [
-    { kind: 'video', title, url: watchUrl, companionQuality: 'best', preview: thumbnail?.url, duration, resolution: 'Best MP4 · yt-dlp' },
-    { kind: 'video', title, url: watchUrl, companionQuality: '1080', preview: thumbnail?.url, duration, resolution: '1080p MP4 · yt-dlp' },
-    { kind: 'video', title, url: watchUrl, companionQuality: '720', preview: thumbnail?.url, duration, resolution: '720p MP4 · yt-dlp' },
-    { kind: 'audio', title, url: watchUrl, companionQuality: 'audio', preview: thumbnail?.url, duration, resolution: 'Audio M4A · yt-dlp' },
-  ];
+  const companionItems = buildCompanionItems(adaptive, watchUrl, title, thumbnail?.url, duration);
 
   const best = candidates[0];
   if (!best) {
@@ -112,10 +201,13 @@ export function extractYouTube(response: PlayerResponse, id: string) {
     preview: thumbnail?.url, duration,
     resolution: resolution(best.video), sizeBytes: Number.isSafeInteger(size) && size > 0 ? size : undefined,
   });
-  if (!best.audio && data.serverAbrStreamingUrl) {
+  const bestHeight = formatHeight(best.video);
+  const hasHigherAdaptive = adaptive.some(f =>
+    f.mimeType?.startsWith('video/') && !f.drmFamilies?.length && !f.drmTrackType && formatHeight(f) > bestHeight);
+  if ((!best.audio && data.serverAbrStreamingUrl) || (!best.audio && hasHigherAdaptive)) {
     return {
       items: [...companionItems, ...items],
-      hint: 'HD uses local yt-dlp companion; direct MP4 (360p) works without installing anything.',
+      hint: `HD/4K/8K uses local yt-dlp companion; direct MP4 (${resolution(best.video) || '360p'}) works without installing anything.`,
     };
   }
   return { items, hint: '' };

@@ -1,4 +1,4 @@
-export type CompanionQuality = 'best' | '1080' | '720' | 'audio';
+export type CompanionQuality = 'best' | 'audio' | `${number}`;
 
 export type CompanionDownloadRequest = {
   type: 'QUICK_DOWNLOAD_COMPANION';

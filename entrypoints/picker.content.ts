@@ -18,7 +18,7 @@ type PickedMedia = {
   title: string;
   url?: string;
   audioUrl?: string;
-  companionQuality?: 'best' | '1080' | '720' | 'audio';
+  companionQuality?: 'best' | 'audio' | `${number}`;
   preview?: string;
   resolution: string;
   duration?: number;

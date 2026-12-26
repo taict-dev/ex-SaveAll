@@ -32,7 +32,10 @@ export function handleFullRuntimeMessage(
   sendResponse: (response: unknown) => void,
 ): boolean {
   if (request?.type !== 'QUICK_DOWNLOAD_COMPANION' || typeof request.url !== 'string') return false;
-  const quality = request.quality === '1080' || request.quality === '720' || request.quality === 'audio' ? request.quality : 'best';
+  const rawQuality = request.quality;
+  const quality = rawQuality === 'best' || rawQuality === 'audio' || (typeof rawQuality === 'string' && /^\d{3,4}$/.test(rawQuality))
+    ? (rawQuality as CompanionDownloadRequest['quality'])
+    : 'best';
   void requestCompanionDownload({ type: 'QUICK_DOWNLOAD_COMPANION', url: request.url, quality }).then(
     sendResponse,
     (error: unknown) => sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) }),

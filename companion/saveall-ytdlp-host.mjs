@@ -5,12 +5,16 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const ALLOWED_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be']);
-const FORMAT_BY_QUALITY = {
-  best: ['-f', 'bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b', '--merge-output-format', 'mp4'],
-  '1080': ['-f', 'bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/b', '--merge-output-format', 'mp4'],
-  '720': ['-f', 'bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720][ext=mp4]/b', '--merge-output-format', 'mp4'],
-  audio: ['-f', 'ba[ext=m4a]/ba'],
-};
+function formatArgsForQuality(quality) {
+  if (quality === 'audio') return ['-f', 'ba[ext=m4a]/ba'];
+  if (typeof quality === 'string' && /^\d{3,4}$/.test(quality)) {
+    const height = Number(quality);
+    if (height >= 144 && height <= 8640) {
+      return ['-f', `bv*[height<=${height}][ext=mp4]+ba[ext=m4a]/bv*[height<=${height}]+ba/b[height<=${height}][ext=mp4]/b`, '--merge-output-format', 'mp4'];
+    }
+  }
+  return ['-f', 'bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b[ext=mp4]/b', '--merge-output-format', 'mp4'];
+}
 
 function writeMessage(payload) {
   const body = Buffer.from(JSON.stringify(payload), 'utf8');
@@ -63,13 +67,13 @@ async function handleMessage(message) {
     if (!isAllowedUrl(message.url)) {
       return { ok: false, error: 'Unsupported URL for local yt-dlp host.' };
     }
-    const quality = Object.hasOwn(FORMAT_BY_QUALITY, message.quality) ? message.quality : 'best';
+    const quality = typeof message.quality === 'string' ? message.quality : 'best';
     const outputDir = join(homedir(), 'Downloads', 'SaveAll');
     mkdirSync(outputDir, { recursive: true });
     const args = [
       '--no-playlist',
       '--restrict-filenames',
-      ...FORMAT_BY_QUALITY[quality],
+      ...formatArgsForQuality(quality),
       '-o', join(outputDir, '%(title).80s_%(id)s.%(ext)s'),
       message.url,
     ];
