@@ -41,6 +41,13 @@ describe('TikTok Pick', () => {
     expect(extractTikTokMedia({ id, video: { playAddr: '//example.org', downloadAddr: 'https://' }, music: { playUrl: 'file:///bad' } }, id)).toEqual([])
   })
 
+  it('uses music.title for the attached TikTok sound row when present', () => {
+    const feed = { itemList: [{ id, video: { playAddr, duration: 41 }, music: { ...music, title: 'Original sound - Artist' }, desc: 'Video caption' }] }
+    const result = extractTikTokMedia(feed, id)
+    expect(result[0]).toMatchObject({ kind: 'video', title: 'Video caption', duration: 41 })
+    expect(result[1]).toMatchObject({ kind: 'audio', title: 'Original sound - Artist', duration: 30 })
+  })
+
   it('accepts only TikTok hosts', () => {
     expect(['tiktok.com', 'www.tiktok.com', 'nottiktok.com', 'tiktok.com.example.org'].map(isTikTokHost)).toEqual([true, true, false, false])
   })

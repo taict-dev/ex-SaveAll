@@ -98,7 +98,10 @@ export function extractTikTokMedia(payload: unknown, id: string): TikTokMedia[] 
       if (best) media.push({ kind: 'video', title, ...best, duration: positive(video.duration), preview: cover });
     }
     const audio = url(music.playUrl);
-    if (audio) media.push({ kind: 'audio', title, url: audio, duration: positive(music.duration), preview: url(music.coverLarge) ?? media[0]?.preview ?? cover });
+    if (audio) {
+      const audioTitle = typeof music.title === 'string' && music.title.trim() ? music.title.trim() : title;
+      media.push({ kind: 'audio', title: audioTitle, url: audio, duration: positive(music.duration), preview: url(music.coverLarge) ?? media[0]?.preview ?? cover });
+    }
     if (media.length) break;
   }
   return media;
