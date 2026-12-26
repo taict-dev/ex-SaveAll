@@ -9,7 +9,11 @@ export function isXGraphql(url: string) {
 export function rememberXResponse(body: unknown) {
   if (typeof body === 'string') {
     if (!body.includes('extended_entities')) return;
-    body = JSON.parse(body);
+    try {
+      body = JSON.parse(body);
+    } catch {
+      return;
+    }
   }
   for (const item of extractXMedia(body)) {
     if (item.type === 'photo') continue;

@@ -1,3 +1,4 @@
+import { dashMedia } from './fb-extractor';
 import { instagramFromText, instagramMedia, matchInstagram, type InstagramMedia, type InstagramPick } from './ig-extractor';
 
 const recent: InstagramMedia[] = [];
@@ -11,10 +12,55 @@ export function rememberInstagram(data: unknown) {
 
 type Fiber = { return?: Fiber; memoizedProps?: Record<string, unknown> };
 
+function corePlayerMedia(props: Record<string, unknown>): InstagramMedia | undefined {
+  const implementations = props.implementations;
+  if (!Array.isArray(implementations)) return;
+  let hdSrc = '';
+  let sdSrc = '';
+  let manifest = '';
+  for (const impl of implementations) {
+    const data = impl && typeof impl === 'object' ? (impl as { data?: Record<string, unknown> }).data : undefined;
+    if (!data || typeof data !== 'object') continue;
+    if (typeof data.hdSrc === 'string' && /^https?:\/\//i.test(data.hdSrc)) hdSrc ||= data.hdSrc;
+    if (typeof data.sdSrc === 'string' && /^https?:\/\//i.test(data.sdSrc)) sdSrc ||= data.sdSrc;
+    if (typeof data.manifest === 'string' && data.manifest.includes('<MPD')) manifest ||= data.manifest;
+  }
+  const meta = props.coreVideoPlayerMetaData && typeof props.coreVideoPlayerMetaData === 'object'
+    ? props.coreVideoPlayerMetaData as Record<string, unknown>
+    : undefined;
+  const mediaId = typeof meta?.videoFBID === 'string' ? meta.videoFBID : undefined;
+  const tracks = manifest && !/<ContentProtection\b/i.test(manifest)
+    ? Array.from(dashMedia(manifest)).filter(t => t.mimeType.endsWith('/mp4'))
+    : [];
+  const audio = tracks.find(t => t.kind === 'audio');
+  const dashVideo = tracks
+    .filter(t => t.kind === 'video')
+    .sort((a, b) => ((b.width ?? 0) * (b.height ?? 0)) - ((a.width ?? 0) * (a.height ?? 0)))[0];
+  if (dashVideo && audio) {
+    return {
+      mediaId, shortcode: '', parentId: undefined, index: 1, count: 1,
+      sources: [dashVideo.url, hdSrc, sdSrc].filter(Boolean),
+      kind: 'video', url: dashVideo.url, audioUrl: audio.url,
+      width: dashVideo.width ?? 0, height: dashVideo.height ?? 0, preview: undefined,
+      title: 'Instagram Reel', duration: undefined,
+    };
+  }
+  const direct = hdSrc || sdSrc;
+  if (!direct) return;
+  return {
+    mediaId, shortcode: '', parentId: undefined, index: 1, count: 1,
+    sources: [hdSrc, sdSrc].filter(Boolean),
+    kind: 'video', url: direct, audioUrl: undefined,
+    width: 0, height: 0, preview: undefined,
+    title: 'Instagram Reel', duration: undefined,
+  };
+}
+
 function localMedia(element: Element, hint: InstagramPick) {
   const key = Object.keys(element).find(name => name.startsWith('__reactFiber$'));
   let fiber: Fiber | undefined = key && Reflect.get(element, key);
-  for (let depth = 0; fiber && depth < 30; depth++, fiber = fiber.return) {
+  let fallbackPlayer: InstagramMedia | undefined;
+  for (let depth = 0; fiber && depth < 35; depth++, fiber = fiber.return) {
     const props: Record<string, unknown> = fiber.memoizedProps ?? {};
     for (const field of ['media', 'item', 'post', 'reelMedia', 'story', 'mediaData']) {
       const value = props[field];
@@ -24,7 +70,11 @@ function localMedia(element: Element, hint: InstagramPick) {
       if (entry) return entry;
       if (!hint.storyId && !hint.shortcode && !hint.mediaId && entries.length === 1 && entries[0].count === 1 && hint.kind === 'video' && entries[0].kind === 'video') return entries[0];
     }
+    if (!fallbackPlayer && (hint.kind === 'video' || element instanceof HTMLVideoElement)) {
+      fallbackPlayer = corePlayerMedia(props);
+    }
   }
+  return fallbackPlayer;
 }
 
 export function resolveInstagram(event: MessageEvent) {
