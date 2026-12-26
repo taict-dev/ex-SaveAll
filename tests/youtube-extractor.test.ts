@@ -24,7 +24,7 @@ it('pairs the highest resolution Short with the best MP4 audio and its actual po
   ];
   expect(extractYouTube({ videoDetails, streamingData: { formats, adaptiveFormats } }, id)?.items).toEqual([
     { kind: 'video', title: 'Test clip', duration: 23, resolution: '1080 × 1920', sizeBytes: 600, url: video.url, audioUrl: audio.url, preview },
-    { kind: 'image', title: 'Test clip', resolution: '480 × 360', url: preview, preview },
+    { kind: 'image', title: 'Test clip', resolution: '480 × 360', url: preview, preview, isThumbnail: true },
   ]);
 });
 

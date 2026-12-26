@@ -40,6 +40,7 @@ type Item = {
   sizeBytes?: number;
   url?: string;
   audioUrl?: string;
+  isThumbnail?: boolean;
   companionQuality?: 'best' | 'audio' | `${number}`;
 };
 
@@ -168,7 +169,7 @@ export function extractYouTube(response: PlayerResponse, id: string) {
       const url = URL.parse(t.url);
       return url?.protocol === 'https:' && /(^|\.)ytimg\.com$/.test(url.hostname);
     }).sort((a, b) => pixels(b) - pixels(a))[0];
-  if (thumbnail) items.push({ kind: 'image', title, url: thumbnail.url, preview: thumbnail.url, resolution: resolution(thumbnail) });
+  if (thumbnail) items.push({ kind: 'image', title, url: thumbnail.url, preview: thumbnail.url, isThumbnail: true, resolution: resolution(thumbnail) });
 
   const data = response.streamingData;
   const status = response.playabilityStatus?.status;

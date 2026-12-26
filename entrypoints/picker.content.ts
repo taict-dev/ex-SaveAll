@@ -18,6 +18,7 @@ type PickedMedia = {
   title: string;
   url?: string;
   audioUrl?: string;
+  isThumbnail?: boolean;
   companionQuality?: 'best' | 'audio' | `${number}`;
   preview?: string;
   resolution: string;
@@ -308,9 +309,9 @@ function button(label: string, className = '') {
 type Download = (control: HTMLButtonElement, request: DownloadRequest) => void;
 
 const mediaLabels = {
-  image: { badge: 'IMG', placeholder: 'IMG' },
-  video: { badge: 'VID', placeholder: '▶' },
-  audio: { badge: 'AUD', placeholder: '♪' },
+  image: { badge: 'Image', placeholder: 'Image' },
+  video: { badge: 'Video', placeholder: '▶' },
+  audio: { badge: 'Audio', placeholder: '♪' },
 };
 
 function sortStreams(list: HTMLElement) {
@@ -395,10 +396,11 @@ function mediaRow(item: PickedMedia, download: Download) {
   const info = node('div', 'info');
   const durationText = formatDuration(item.duration);
   const sizeNode = node('span', 'size', formatSize(item.sizeBytes));
-  info.append(node('strong', 'kind ' + item.kind, label.badge), node('span', '', item.resolution));
+  const badgeText = item.kind === 'image' && (item.isThumbnail || item.title === 'poster') ? 'Thumbnail' : label.badge;
+  info.append(node('strong', 'kind ' + item.kind, badgeText), node('span', '', item.resolution));
   if (durationText) info.append(node('span', 'size', durationText));
   info.append(sizeNode);
-  if (item.sizeBytes === undefined && item.url && /^https?:\/\//i.test(item.url)) {
+  if (!item.companionQuality && item.sizeBytes === undefined && item.url && /^https?:\/\//i.test(item.url)) {
     const request: RuntimeRequest = { type: 'PROBE_MEDIA_SIZE', url: item.url };
     void chrome.runtime.sendMessage<RuntimeRequest, { sizeBytes?: number } | undefined>(request).then(response => {
       if (!sizeNode.isConnected || response?.sizeBytes === undefined) return;
@@ -642,9 +644,11 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
   const placeholders: HTMLElement[] = [];
   function add(item: PickedMedia, container = list) {
     if (item.url) {
-      const key = item.audioUrl
-        ? `mux:${pickerMediaKey(item.kind, item.url)}:${pickerMediaKey('audio', item.audioUrl)}`
-        : pickerMediaKey(item.kind, item.url);
+      const key = item.companionQuality
+        ? `companion:${item.kind}:${item.companionQuality}:${pickerMediaKey(item.kind, item.url)}`
+        : item.audioUrl
+          ? `mux:${pickerMediaKey(item.kind, item.url)}:${pickerMediaKey('audio', item.audioUrl)}`
+          : pickerMediaKey(item.kind, item.url);
       if (seen.has(key)) return false;
       seen.add(key);
     }
