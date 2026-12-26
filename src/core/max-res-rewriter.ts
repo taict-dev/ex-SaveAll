@@ -1,4 +1,4 @@
-export type MaxResRuleId = 'bilibili' | 'x' | 'pinterest' | 'reddit' | 'instagram' | 'facebook' | 'shopee' | 'lazada';
+export type MaxResRuleId = 'bilibili' | 'x' | 'pinterest' | 'reddit' | 'instagram' | 'facebook' | 'shopee' | 'lazada' | 'shopify' | 'wordpress';
 
 export function rewriteToMaxRes(rawUrl: string): { url: string; rewritten: boolean; rule?: MaxResRuleId } {
   const unchanged = { url: rawUrl, rewritten: false };
@@ -47,6 +47,13 @@ export function rewriteToMaxRes(rawUrl: string): { url: string; rewritten: boole
   } else if (/(^|\.)(lazcdn\.com|slatic\.net|lazada\.com|alicdn\.com)$/.test(hostname)) {
     url.pathname = pathname.replace(/(\.(?:jpe?g|png|webp|avif))_(?:\d+x\d+|tn)(?:q\d+)?(?:\.(?:jpe?g|png|webp|avif))*(?:_\.webp)?$/i, '$1');
     rule = 'lazada';
+  } else if (hostname === 'cdn.shopify.com' && pathname.startsWith('/s/files/') && Array.from(url.searchParams).every(([key, value]) => ['width', 'height', 'v'].includes(key) && /^\d+$/.test(value))) {
+    url.searchParams.delete('width');
+    url.searchParams.delete('height');
+    rule = 'shopify';
+  } else if (/^i[0-2]\.wp\.com$/.test(hostname) && /^\/(?:[^/]+)\/.+/.test(pathname) && Array.from(url.searchParams.keys()).every(key => ['w', 'h', 'resize', 'fit', 'crop', 'ssl', 'quality', 'strip'].includes(key))) {
+    for (const key of ['w', 'h', 'resize', 'fit', 'crop']) url.searchParams.delete(key);
+    rule = 'wordpress';
   } else {
     return unchanged;
   }

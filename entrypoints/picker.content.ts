@@ -2,6 +2,8 @@ import { isThreadsHost } from '../src/core/threads-extractor';
 import { isRedditHost } from '../src/core/reddit-extractor';
 import { requestReddit } from '../src/core/reddit-picker';
 import { isBilibiliHost, isDouyinHost, type PickMedia } from '../src/core/bilibili-douyin-extractor';
+import { getRegisteredAdapters } from '../src/adapters/registry';
+import { backgroundUrls, bestImage, httpUrl, isProgressiveMp4, nativeSources } from '../src/core/generic-media';
 import { companionDownloadRequest, pickFullPlayer } from '#full-adapters';
 import { isTikTokHost, type TikTokMedia } from '../src/core/tiktok-extractor';
 import { instagramTarget, requestInstagram } from '../src/core/ig-picker';
@@ -47,6 +49,7 @@ const minPickSize = 80;
 const onReddit = isRedditHost(location.hostname);
 const onThreads = isThreadsHost(location.hostname);
 const playbackSite = isBilibiliHost(location.hostname) || isDouyinHost(location.hostname);
+const genericSite = getRegisteredAdapters().find(adapter => adapter.matches(location.href))?.id === 'generic';
 const onX = isXHost(location.hostname);
 
 function formatSize(bytes?: number): string {
@@ -68,40 +71,8 @@ function formatDuration(seconds?: number): string {
     : `${m}:${String(s).padStart(2, '0')}`;
 }
 
-function httpUrl(value: string | null | undefined): string | undefined {
-  if (!value?.trim()) return;
-  try {
-    const url = new URL(value, document.baseURI);
-    if (url.protocol === 'https:' || url.protocol === 'http:') return url.href;
-  } catch {
-    return;
-  }
-}
-
-function bestImage(img: HTMLImageElement) {
-  let best: string | undefined;
-  let score = 0;
-  const sources = img.closest('picture')?.querySelectorAll<HTMLSourceElement>('source[srcset]') ?? [];
-  for (const { srcset } of [img, ...sources]) {
-    for (const [, raw, descriptor] of srcset.matchAll(/(?:^|,)\s*(\S+)(?:\s+(\d*\.?\d+)[wx])?\s*(?=,|$)/gi)) {
-      const weight = Number(descriptor ?? 1);
-      if (weight <= score) continue;
-      const url = httpUrl(raw);
-      if (url) {
-        score = weight;
-        best = url;
-      }
-    }
-  }
-  return best ?? httpUrl(img.currentSrc) ?? (img.getAttribute('src')?.trim() ? httpUrl(img.src) : undefined);
-}
-
-function* backgrounds(element: Element): Generator<string, void> {
-  const css = getComputedStyle(element).backgroundImage;
-  for (const [, double, single, raw] of css.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi)) {
-    const url = httpUrl(double ?? single ?? raw);
-    if (url) yield url;
-  }
+function backgrounds(element: Element) {
+  return backgroundUrls(getComputedStyle(element).backgroundImage, element.baseURI);
 }
 
 function dimensions(element: Element) {
@@ -145,20 +116,22 @@ function* mediaOn(element: Element, minSize = 0): Generator<PickedMedia, void> {
       yield video;
       return;
     }
-    const src = element.getAttribute('src')?.trim() ? element.src : undefined;
-    const active = element.currentSrc || src;
-    const blob = active?.startsWith('blob:');
-    if (blob) yield video;
-    const sources = [element.currentSrc, src, ...Array.from(element.querySelectorAll(':scope > source[src]'), source => source.getAttribute('src'))];
-    let direct = false;
-    for (const source of sources) {
-      const url = httpUrl(source);
-      if (!url) continue;
-      direct = true;
+    const sources = nativeSources(element, element.querySelectorAll(':scope > source'), element.baseURI);
+    if (!sources.size || (!genericSite && element.currentSrc.startsWith('blob:'))) yield video;
+    for (const [url, type] of sources) {
       yield { ...video, url };
+      if (genericSite && !element.mediaKeys && isProgressiveMp4(url, type)) {
+        yield { ...video, kind: 'audio', url, extractAudio: true, resolution: 'Video Audio (M4A)' };
+      }
     }
-    if (!direct && !blob) yield video;
     if (poster) yield photo(poster, 'poster', video.resolution);
+  } else if (element instanceof HTMLAudioElement) {
+    const sources = nativeSources(element, element.querySelectorAll(':scope > source'), element.baseURI);
+    const title = element.title || element.getAttribute('aria-label') || 'audio';
+    const duration = Number.isFinite(element.duration) && element.duration > 0 ? element.duration : undefined;
+    for (const [url, mimeType] of sources) {
+      yield { kind: 'audio', title, url, duration, resolution: deriveVariantLabel({ mimeType }) };
+    }
   }
   for (const url of backgrounds(element)) {
     const rect = element.getBoundingClientRect();
@@ -172,18 +145,19 @@ function pageRoot(element: Element) {
 }
 
 function* scanSelection(element: Element): Generator<PickedMedia, void> {
-  yield* mediaOn(element, minPickSize);
+  yield* mediaOn(element, genericSite ? 0 : minPickSize);
   for (const child of element.querySelectorAll('*')) yield* mediaOn(child, minPickSize);
 }
 
 function describe(element: Element) {
   const name = element.localName;
   if (pageRoot(element)) return 'Pick a smaller element';
-  const item = mediaOn(element, minPickSize).next().value;
+  const item = mediaOn(element, genericSite ? 0 : minPickSize).next().value;
   if (item) return name + ' · ' + item.resolution;
   const photos = element.getElementsByTagName('img').length;
   const videos = element.getElementsByTagName('video').length;
-  const counts = [photos && photos + (photos === 1 ? ' photo' : ' photos'), videos && videos + (videos === 1 ? ' video' : ' videos')];
+  const audio = element.getElementsByTagName('audio').length;
+  const counts = [audio && audio + ' audio', photos && photos + (photos === 1 ? ' photo' : ' photos'), videos && videos + (videos === 1 ? ' video' : ' videos')];
   return [name, counts.filter(Boolean).join(', ')].filter(Boolean).join(' · ');
 }
 
@@ -458,7 +432,7 @@ function mediaRow(item: PickedMedia, download: Download) {
 }
 
 function pickerMediaKey(kind: PickedMedia['kind'], url: string) {
-  return `${kind}:${buildCanonicalMediaKey(url)}`;
+  return `${kind}:${genericSite ? url : buildCanonicalMediaKey(url)}`;
 }
 
 function isVisible(element: Element) {
@@ -729,10 +703,10 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
       if (item.kind === 'image' && item.url) entries.push({ url: item.url, kind: item.kind, filename: zipFilename(item, item.url, entries.length + 1) });
       continue;
     }
-    if (!add(item) || !item.url) continue;
+    if (!add(item) || !item.url || item.extractAudio) continue;
     entries.push({ url: item.url, kind: item.kind, filename: zipFilename(item, item.url, entries.length + 1) });
   }
-  if (!list.childElementCount) list.append(node('p', 'hint', 'No photos or videos here. Pick a different element.'));
+  if (!list.childElementCount) list.append(node('p', 'hint', 'No media here. Pick a different element.'));
   if (tiktok || playbackSite) {
     if (entries.some(entry => entry.kind === 'video')) for (const row of placeholders) row.remove();
     return entries;
@@ -906,7 +880,7 @@ export default defineContentScript({
       const seen = new Set(layers);
       const top = layers[0];
       if (!top) return;
-      const selector = 'img, video, [style*="background"]';
+      const selector = 'img, video, audio, [style*="background"]';
       for (const container of layers) {
         if (!withinPickArea(container)) continue;
         for (const media of container.children) {
@@ -962,7 +936,7 @@ export default defineContentScript({
       const story = !inChatOverlay && isFacebookHost(location.href) && location.pathname.startsWith('/stories/');
       const hasMediaInside = (element: Element) => {
         if (story) return storyAreaAt(element, x, y) > 0;
-        if (element instanceof HTMLVideoElement) return true;
+        if (element instanceof HTMLMediaElement) return true;
         if (element instanceof HTMLImageElement) return !mediaOn(element, minPickSize).next().done;
         return withinPickArea(element) && !mediaOn(element, minPickSize).next().done;
       };
@@ -970,7 +944,10 @@ export default defineContentScript({
         const video = layers.find(layer => layer instanceof HTMLVideoElement);
         if (video) return video;
       }
-      const direct = layers.find(hasMediaInside);
+      const direct = layers.find(layer => {
+        if (genericSite && layer === layers[0] && withinPickArea(layer)) return !mediaOn(layer).next().done;
+        return hasMediaInside(layer);
+      });
       if (direct) return direct;
       for (const { container, media } of nearbyMedia(layers)) {
         if (hasMediaInside(media)) return story || playbackSite || isTikTokHost(location.hostname) || onX || onReddit || onThreads ? media : container;
@@ -1019,7 +996,7 @@ export default defineContentScript({
         if (target !== element) {
           const item = mediaOn(element).next().value;
           if (!item) continue;
-          quick.textContent = item.kind === 'video' ? '↓ Video' : '↓ Image';
+          quick.textContent = item.kind === 'video' ? '↓ Video' : item.kind === 'audio' ? '↓ Audio' : '↓ Image';
           target = element;
         }
         cancelHide();
