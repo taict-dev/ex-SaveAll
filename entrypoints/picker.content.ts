@@ -926,7 +926,15 @@ export default defineContentScript({
         const chat = layers[0]?.closest('[role="log"], [role="article"], [data-pagelet*="ChatTab"], [aria-label="Chats"], [aria-label="Messages"]');
         const root = chat ?? layers[0]?.closest('article, [role="dialog"]') ?? document;
         if (chat && !layers.some(el => chat.contains(el) && el.matches('img, video'))) return layers[0];
-        const underPointer = (el: Element) => el.matches('img,video') && root.contains(el) && storyAreaAt(el, x, y) > 0;
+        const underPointer = (el: Element) => {
+          if (!el.matches('img,video') || !root.contains(el)) return false;
+          if (storyAreaAt(el, x, y) > 0) return true;
+          if (onThreads && el instanceof HTMLImageElement && layers.includes(el) && el.naturalWidth >= minPickSize && el.naturalHeight >= minPickSize) {
+            const rect = el.getBoundingClientRect();
+            return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom && Boolean(bestImage(el));
+          }
+          return false;
+        };
         const direct = layers.find(underPointer);
         if (direct) return direct;
         const covered = Array.from(root.querySelectorAll('video,img')).filter(underPointer);
