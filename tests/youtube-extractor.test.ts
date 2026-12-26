@@ -97,6 +97,23 @@ it('lists dynamic 8K/4K/2K/1080p/720p/480p tiers from adaptiveFormats with estim
   expect(result?.items.some(i => i.resolution === '360p' && !i.companionQuality)).toBe(true);
 });
 
+it('deduplicates Shorts variants sharing the same qualityLabel while keeping the best bitrate and actual height', () => {
+  const result = extractYouTube({
+    videoDetails,
+    streamingData: {
+      serverAbrStreamingUrl: 'https://r1.googlevideo.com/videoplayback',
+      adaptiveFormats: [
+        { mimeType: 'video/mp4', width: 480, height: 854, qualityLabel: '480p', bitrate: 500000, contentLength: '4400' },
+        { mimeType: 'video/mp4', width: 480, height: 848, qualityLabel: '480p', bitrate: 700000, contentLength: '4900' },
+        { mimeType: 'audio/mp4', contentLength: '100', bitrate: 128000 },
+      ],
+    },
+  }, id);
+  expect(result?.items.filter(i => i.kind === 'video')).toEqual([
+    expect.objectContaining({ companionQuality: '848', resolution: '480p MP4', sizeBytes: 5000 }),
+  ]);
+});
+
 it('blocks licensed responses even when a direct format exists', () => {
   const result = extractYouTube({ videoDetails, streamingData: { formats, licenseInfos: [{}] } }, id);
   expect(result?.items.map(item => item.kind)).toEqual(['image']);

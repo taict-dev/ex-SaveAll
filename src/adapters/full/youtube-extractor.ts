@@ -88,21 +88,21 @@ function buildCompanionItems(
     || bitrate(a, b))[0];
   const audioBytes = Number(bestAudio?.contentLength) || 0;
 
-  const byHeight = new Map<number, Format>();
+  const byTier = new Map<number, Format>();
   for (const format of adaptive) {
     if (!format.mimeType?.startsWith('video/') || format.drmFamilies?.length || format.drmTrackType) continue;
-    const height = formatHeight(format);
-    if (height < 144) continue;
-    const current = byHeight.get(height);
+    const tier = tierHeight(format);
+    if (tier < 144) continue;
+    const current = byTier.get(tier);
     if (!current) {
-      byHeight.set(height, format);
+      byTier.set(tier, format);
       continue;
     }
     const isMp4 = format.mimeType.split(';')[0] === 'video/mp4';
     const currentIsMp4 = current.mimeType?.split(';')[0] === 'video/mp4';
     if ((isMp4 && !currentIsMp4)
       || (isMp4 === currentIsMp4 && (format.bitrate ?? 0) > (current.bitrate ?? 0))) {
-      byHeight.set(height, format);
+      byTier.set(tier, format);
     }
   }
 
@@ -117,7 +117,7 @@ function buildCompanionItems(
     sizeBytes: audioBytes > 0 && Number.isSafeInteger(audioBytes) ? audioBytes : undefined,
   };
 
-  if (byHeight.size === 0) {
+  if (byTier.size === 0) {
     return [
       { kind: 'video', title, url: watchUrl, companionQuality: 'best', preview, duration, resolution: 'Best MP4' },
       { kind: 'video', title, url: watchUrl, companionQuality: '1080', preview, duration, resolution: '1080p MP4' },
@@ -126,16 +126,16 @@ function buildCompanionItems(
     ];
   }
 
-  const heights = [...byHeight.keys()].sort((a, b) => b - a);
+  const tiers = [...byTier.keys()].sort((a, b) => b - a);
   return [
-    ...heights.map<Item>((height) => {
-      const format = byHeight.get(height)!;
+    ...tiers.map<Item>((tier) => {
+      const format = byTier.get(tier)!;
       const totalBytes = (Number(format.contentLength) || 0) + audioBytes;
       return {
         kind: 'video',
         title,
         url: watchUrl,
-        companionQuality: `${height}`,
+        companionQuality: `${formatHeight(format)}`,
         preview,
         duration,
         resolution: `${tierLabel(format)} MP4`,
