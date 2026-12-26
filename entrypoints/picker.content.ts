@@ -1,3 +1,6 @@
+import { isThreadsHost } from '../src/core/threads-extractor';
+import { isRedditHost } from '../src/core/reddit-extractor';
+import { requestReddit } from '../src/core/reddit-picker';
 import { companionDownloadRequest, pickFullPlayer } from '#full-adapters';
 import { isTikTokHost, type TikTokMedia } from '../src/core/tiktok-extractor';
 import { instagramTarget, requestInstagram } from '../src/core/ig-picker';
@@ -39,6 +42,8 @@ type DownloadRequest =
   | ReturnType<typeof companionDownloadRequest>;
 
 const minPickSize = 80;
+const onReddit = isRedditHost(location.hostname);
+const onThreads = isThreadsHost(location.hostname);
 const onX = isXHost(location.hostname);
 
 function formatSize(bytes?: number): string {
@@ -678,12 +683,13 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
       return entries;
     }
   }
-  if (instagramTarget(target) && (target instanceof HTMLVideoElement || target instanceof HTMLImageElement)) {
+  if ((onReddit || instagramTarget(target)) && (target instanceof HTMLVideoElement || target instanceof HTMLImageElement)) {
     const fallback = mediaOn(target).next().value;
     const preview = target instanceof HTMLVideoElement ? fallback?.preview : undefined;
     const pending = node('p', 'hint', 'Looking for this media…');
     list.append(pending);
-    void requestInstagram(target, preview).then(media => {
+    const request = onReddit ? requestReddit(target) : requestInstagram(target, preview);
+    void request.then(media => {
       if (!list.isConnected) return;
       pending.remove();
       if (media) {
@@ -876,6 +882,12 @@ export default defineContentScript({
     function layersAt(x: number, y: number, fallback?: Element) {
       const selectable = (element: Element) => !host.contains(element) && !pageRoot(element);
       const layers = document.elementsFromPoint(x, y).filter(selectable);
+      if (onReddit) {
+        for (const layer of layers) {
+          const video = layer.shadowRoot?.querySelector('video');
+          if (video && storyAreaAt(video, x, y) > 0) return [video, ...layers];
+        }
+      }
       if (!layers.length && fallback && selectable(fallback)) layers.push(fallback);
       return layers;
     }
@@ -931,7 +943,7 @@ export default defineContentScript({
       const layers = layersAt(x, y, fallback);
       // Floating Messenger chat tabs over /stories/ wrap messages in role="article" (or role="dialog").
       const inChatOverlay = layers.some(el => el.closest('[role="dialog"], [role="article"], [data-pagelet*="ChatTab"]'));
-      if (isInstagramHost(location.hostname) && !location.pathname.startsWith('/direct/')) {
+      if ((onThreads || isInstagramHost(location.hostname)) && !location.pathname.startsWith('/direct/')) {
         const chat = layers[0]?.closest('[role="log"], [role="article"], [data-pagelet*="ChatTab"], [aria-label="Chats"], [aria-label="Messages"]');
         const root = chat ?? layers[0]?.closest('article, [role="dialog"]') ?? document;
         if (chat && !layers.some(el => chat.contains(el) && el.matches('img, video'))) return layers[0];
@@ -956,7 +968,7 @@ export default defineContentScript({
       const direct = layers.find(hasMediaInside);
       if (direct) return direct;
       for (const { container, media } of nearbyMedia(layers)) {
-        if (hasMediaInside(media)) return story || isTikTokHost(location.hostname) || onX ? media : container;
+        if (hasMediaInside(media)) return story || isTikTokHost(location.hostname) || onX || onReddit || onThreads ? media : container;
       }
       if (story) {
         let closest: Element | undefined;
@@ -1034,7 +1046,7 @@ export default defineContentScript({
       if (!target) return;
       const item = mediaOn(target).next().value;
       if (!item) return hideHover();
-      if (!item.url || instagramTarget(target)) return openCard(target);
+      if (!item.url || onReddit || instagramTarget(target)) return openCard(target);
       void download(quick, quickRequest(item, item.url));
     };
 

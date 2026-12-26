@@ -1,3 +1,6 @@
+import { isRedditHost } from "../src/core/reddit-extractor";
+import { redditResponse, rememberReddit, resolveReddit } from "../src/core/reddit-sniffer";
+import { isThreadsHost } from "../src/core/threads-extractor";
 import { installFullPlayer } from "#full-adapters";
 import { isTikTokHost } from "../src/core/tiktok-extractor";
 import { cacheTikTokResponse, resolveTikTokPick } from "../src/adapters/tiktok-main";
@@ -255,10 +258,11 @@ function hookFetch() {
           const { url, headers } = response;
           const contentType = headers.get("content-type");
           inspectResponse(url, contentType, headers.get("content-length"), args[0]);
+          if (redditResponse(url)) return response.clone().text().then(rememberReddit);
           if (isXGraphql(url)) return response.clone().text().then(rememberXResponse);
           if (!/json|text|javascript/i.test(contentType ?? "") && !url.includes("/api/graphql")) return;
           if (isTikTokHost(location.hostname) && url.includes("/api/")) return response.clone().text().then(cacheTikTokResponse);
-          if (isInstagramHost(location.hostname) && /\/(?:api|graphql)\b/.test(url)) return response.clone().text().then(rememberInstagram);
+          if ((isInstagramHost(location.hostname) || isThreadsHost(location.hostname)) && /\/(?:api|graphql)\b/.test(url)) return response.clone().text().then(rememberInstagram);
           if (isPinterestHost(location.href) && isPinterestHost(url) && (/json/i.test(contentType ?? "") || /graphql|\/resource\//i.test(url))) {
             return response.clone().text().then((text) => indexPinterestMedia(text, pinterestPins));
           }
@@ -284,9 +288,14 @@ function hookXhr() {
           if (["", "text", "json"].includes(this.responseType)) cacheTikTokResponse(this.response);
           return;
         }
-        if (isInstagramHost(location.hostname) && /\/(?:api|graphql)\b/.test(this.responseURL || urls.get(this) || "")) {
+        if ((isInstagramHost(location.hostname) || isThreadsHost(location.hostname)) && /\/(?:api|graphql)\b/.test(this.responseURL || urls.get(this) || "")) {
           if (this.responseType === "json") rememberInstagram(this.response);
           else if (!this.responseType || this.responseType === "text") rememberInstagram(this.responseText);
+          return;
+        }
+        if (redditResponse(this.responseURL || urls.get(this) || "")) {
+          if (this.responseType === "json") rememberReddit(this.response);
+          else if (!this.responseType || this.responseType === "text") rememberReddit(this.responseText);
           return;
         }
         if (isXGraphql(this.responseURL || urls.get(this) || "")) {
@@ -361,7 +370,8 @@ export default defineContentScript({
     observe(hookXhr);
     observe(hookMediaSource);
     observe(() => {
-      if (isInstagramHost(location.hostname)) window.addEventListener("message", resolveInstagram);
+      if ((isInstagramHost(location.hostname) || isThreadsHost(location.hostname))) window.addEventListener("message", resolveInstagram);
+      if (isRedditHost(location.hostname)) window.addEventListener("message", resolveReddit);
       if (isXHost(location.hostname)) window.addEventListener("message", resolveXVideo);
       if (isPinterestHost(location.href)) window.addEventListener("message", resolvePinterestPin);
       if (!isFacebookHost(location.href)) return;

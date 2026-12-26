@@ -1,16 +1,20 @@
+import { isThreadsHost, threadsHint } from './threads-extractor';
 import { instagramHint, isInstagramHost, type InstagramMedia, type InstagramPick } from './ig-extractor';
 
 export function instagramTarget(element: Element) {
-  return isInstagramHost(location.hostname) && !location.pathname.startsWith('/direct/')
+  return (isInstagramHost(location.hostname) || isThreadsHost(location.hostname)) && !location.pathname.startsWith('/direct/')
     && !element.closest('[role="log"], [data-pagelet*="ChatTab"], [aria-label="Chats"], [aria-label="Messages"]')
     && (element instanceof HTMLVideoElement || element instanceof HTMLImageElement);
 }
 
 function pickHint(element: HTMLVideoElement | HTMLImageElement, preview?: string): InstagramPick {
-  const article = element.closest('article');
-  const link = element.closest('a[href*="/p/"],a[href*="/reel/"]') ?? article?.querySelector('a[href*="/p/"],a[href*="/reel/"]');
-  const current = instagramHint(location.href);
-  const linked = link instanceof HTMLAnchorElement ? instagramHint(link.href) : {};
+  const threads = isThreadsHost(location.hostname);
+  const article = element.closest(threads ? 'article, [role="article"], [data-pressable-container]' : 'article');
+  const selector = threads ? 'a[href*="/post/"],a[href*="/t/"]' : 'a[href*="/p/"],a[href*="/reel/"]';
+  const link = element.closest(selector) ?? article?.querySelector(selector);
+  const parse = threads ? threadsHint : instagramHint;
+  const current = parse(location.href);
+  const linked = link instanceof HTMLAnchorElement ? parse(link.href) : {};
   const hint = current.storyId || linked.shortcode === current.shortcode ? current : linked.shortcode ? linked : article ? {} : current;
   const video = element instanceof HTMLVideoElement;
   const source = video ? element.poster || (/^https?:/.test(element.currentSrc) ? element.currentSrc : preview) : element.currentSrc || element.src;

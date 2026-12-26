@@ -5,6 +5,11 @@ const directory = process.argv[2] ?? '.output/store-mv3';
 const ALLOWED_STORE_PAGE_HOSTS = new Set([
   '*://*.tiktok.com/*',
   '*://*.instagram.com/*',
+  '*://*.threads.net/*',
+  '*://*.threads.com/*',
+  '*://*.reddit.com/*',
+  '*://v.redd.it/*',
+  '*://i.redd.it/*',
   '*://*.facebook.com/*',
   '*://*.x.com/*',
   '*://*.twitter.com/*',
@@ -13,6 +18,7 @@ const ALLOWED_STORE_PAGE_HOSTS = new Set([
 const ALLOWED_STORE_HOSTS = new Set([
   ...ALLOWED_STORE_PAGE_HOSTS,
   '*://*.fbcdn.net/*',
+  '*://preview.redd.it/*',
   '*://*.cdninstagram.com/*',
   '*://*.twimg.com/*',
   '*://*.pinimg.com/*',
