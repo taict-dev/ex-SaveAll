@@ -23,19 +23,24 @@ export function cacheTikTokResponse(payload: unknown) {
 
 type Fiber = { memoizedProps?: Record<string, unknown>; return?: Fiber };
 
+function wrapperId(element?: Element | null) {
+  return element?.getAttribute('data-player-item-id')
+    || element?.id.match(/^xgwrapper-\d+-(\d+)$/)?.[1];
+}
+
 function pickedItem(target: Element) {
-  const players = target.querySelectorAll('[data-player-item-id]');
+  const players = target.querySelectorAll('[data-player-item-id], [id^="xgwrapper-"]');
   if (players.length > 1) return [];
-  const player = target.closest('[data-player-item-id]') ?? players[0];
+  const player = target.closest('[data-player-item-id], [id^="xgwrapper-"]') ?? players[0];
   const link = target.closest('a[href]') as HTMLAnchorElement | null;
   const path = link?.pathname ?? '';
-  let id = player?.getAttribute('data-player-item-id') || path.match(/\/(?:video|photo)\/(\d+)/)?.[1];
-  const card = target.closest('article, [data-e2e="recommend-list-item-container"]');
+  let id = wrapperId(player) || path.match(/\/(?:video|photo)\/(\d+)/)?.[1];
+  const card = target.closest('article, [data-e2e="recommend-list-item-container"], [data-e2e^="explore-hero-card-"], [data-e2e="explore-item"]');
   for (let node: Element | null = target; node && node !== document.body; node = node.parentElement) {
     const key = Object.keys(node).find(k => k.startsWith('__reactFiber'));
     if (key) {
       let fiber = Reflect.get(node, key) as Fiber | undefined;
-      for (let depth = 0; fiber && depth < 24; depth++, fiber = fiber.return) {
+      for (let depth = 0; fiber && depth < 32; depth++, fiber = fiber.return) {
         const props = fiber.memoizedProps;
         if (!props) continue;
         for (const value of [props.item, props.itemStruct, props.awemeInfo, props.itemInfo]) {
@@ -49,7 +54,10 @@ function pickedItem(target: Element) {
         }
         if (props.itemList) break;
       }
-      if (node === player && id) break;
+      if (node === player && id) {
+        if (recent.has(id)) break;
+        // Keep climbing when the wrapper itself doesn't hold props.item (e.g. TikTok /explore).
+      }
     }
     if (node === card) break;
   }

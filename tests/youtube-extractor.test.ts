@@ -39,13 +39,23 @@ it('ignores a stale initial response after navigation', () => {
 
 it.each([
   { ...video, signatureCipher: 'unsupported' },
-  { ...video, url: video.url + '&n=unsupported' },
+  { ...video, cipher: 'unsupported' },
   { ...video, drmFamilies: ['protected'] },
   { ...video, url: 'https://googlevideo.com.example.org/videoplayback' },
 ])('keeps only the thumbnail for an unsupported stream %#', stream => {
   const result = extractYouTube({ videoDetails, streamingData: { adaptiveFormats: [stream, audio] } }, id);
   expect(result?.items.map(item => item.url)).toEqual([preview]);
   expect(result?.hint).toContain('unsupported');
+});
+
+it('keeps direct progressive MP4 with n query param and notes SABR for HD', () => {
+  const nProgressive = { ...progressive, url: progressive.url + '&n=abc123' };
+  const result = extractYouTube({
+    videoDetails,
+    streamingData: { formats: [nProgressive], serverAbrStreamingUrl: 'https://r1.googlevideo.com/videoplayback' },
+  }, id);
+  expect(result?.items[0]).toMatchObject({ url: nProgressive.url, resolution: '360p', audioUrl: undefined });
+  expect(result?.hint).toContain('SABR');
 });
 
 it('blocks licensed responses even when a direct format exists', () => {

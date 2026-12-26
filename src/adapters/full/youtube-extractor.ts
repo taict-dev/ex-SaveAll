@@ -25,6 +25,7 @@ export type PlayerResponse = {
   streamingData?: {
     formats?: Format[];
     adaptiveFormats?: Format[];
+    serverAbrStreamingUrl?: string;
     licenseInfos?: unknown[];
     drmFamilies?: string[];
   };
@@ -46,7 +47,7 @@ function direct(format: Format, kind: 'audio' | 'video') {
   if (format.mimeType?.split(';')[0] !== kind + '/mp4') return false;
   const url = URL.parse(format.url);
   return url?.protocol === 'https:' && /(^|\.)googlevideo\.com$/.test(url.hostname)
-    && url.pathname === '/videoplayback' && !url.searchParams.has('n') && !url.searchParams.has('range');
+    && url.pathname === '/videoplayback' && !url.searchParams.has('range');
 }
 
 function pixels(format: Format) {
@@ -88,7 +89,7 @@ export function extractYouTube(response: PlayerResponse, id: string) {
   ];
   candidates.sort((a, b) => pixels(b.video) - pixels(a.video) || bitrate(a.video, b.video));
   const best = candidates[0];
-  if (!best) return { items, hint: 'No direct MP4 with audio. DRM, signatureCipher and n parameters are unsupported.' };
+  if (!best) return { items, hint: 'No direct MP4 with audio. DRM and signatureCipher streams are unsupported.' };
 
   const size = Number(best.video.contentLength) + (best.audio ? Number(best.audio.contentLength) : 0);
   items.unshift({
@@ -96,5 +97,8 @@ export function extractYouTube(response: PlayerResponse, id: string) {
     preview: thumbnail?.url, duration: Number(details.lengthSeconds) || undefined,
     resolution: resolution(best.video), sizeBytes: Number.isSafeInteger(size) && size > 0 ? size : undefined,
   });
-  return { items, hint: '' };
+  const hint = !best.audio && data.serverAbrStreamingUrl
+    ? 'Direct MP4 (HD streams use YouTube SABR protocol).'
+    : '';
+  return { items, hint };
 }
