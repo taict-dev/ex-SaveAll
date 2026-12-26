@@ -21,6 +21,7 @@ export function getStorePageMatches(): string[] {
   return [
     '*://*.tiktok.com/*',
     '*://*.bilibili.com/*',
+    '*://*.bilibili.tv/*',
     '*://*.b23.tv/*',
     '*://*.douyin.com/*',
     '*://*.instagram.com/*',
@@ -73,6 +74,7 @@ export function getStoreHostPermissions(): string[] {
     '*://*.bilivideo.com/*',
     '*://*.bilivideo.cn/*',
     '*://*.hdslb.com/*',
+    '*://*.akamaized.net/*',
     '*://*.douyinvod.com/*',
     '*://*.douyinpic.com/*',
     '*://*.byteimg.com/*',

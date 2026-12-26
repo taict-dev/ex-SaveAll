@@ -71,15 +71,28 @@ function readInlinePlayinfo(): unknown {
   return undefined;
 }
 
+function unwrapVueRef(value: unknown): unknown {
+  if (!value || typeof value !== 'object') return value;
+  const obj = value as { _rawValue?: unknown; _value?: unknown };
+  return obj._rawValue ?? obj._value ?? value;
+}
+
 function bilibiliPick(target: Element) {
   const inPlayer = target instanceof HTMLVideoElement
-    || Boolean(target.closest('#bilibili-player, #bofqi, .bpx-player-container, .player-wrap, bwp-video'));
+    || Boolean(target.closest('#bilibili-player, #bofqi, .bpx-player-container, .player-wrap, .player-mobile-video-wrap, .bstar-player, bwp-video'));
   const singlePlayer = document.querySelectorAll('video, bwp-video').length === 1;
   if (!inPlayer && !singlePlayer) return [];
   const page = window as Window & {
     __playinfo__?: unknown;
+    __initialState?: { player?: { playUrl?: unknown }; ugc?: { archive?: { title?: string } } };
     __INITIAL_STATE__?: { bvid?: string; cid?: number; videoData?: { bvid?: string; title?: string; pages?: { cid: number }[] } };
   };
+  const intlPlayUrl = unwrapVueRef(page.__initialState?.player?.playUrl);
+  if (intlPlayUrl && typeof intlPlayUrl === 'object') {
+    const intlTitle = page.__initialState?.ugc?.archive?.title || document.title;
+    const intlMedia = extractBilibiliMedia({ data: intlPlayUrl }, intlTitle);
+    if (intlMedia.length) return intlMedia;
+  }
   const state = page.__INITIAL_STATE__;
   const video = state?.videoData;
   const id = location.pathname.match(/\/video\/(BV\w+)/)?.[1];

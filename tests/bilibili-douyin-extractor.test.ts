@@ -4,8 +4,8 @@ import { rewriteToMaxRes } from '../src/core/max-res-rewriter';
 
 describe('Bilibili Pick', () => {
   it('recognizes player and short-link domains at label boundaries', () => {
-    expect(['bilibili.com', 'www.bilibili.com', 'b23.tv', 'notb23.tv', 'bilibili.com.invalid'].map(isBilibiliHost))
-      .toEqual([true, true, true, false, false]);
+    expect(['bilibili.com', 'www.bilibili.com', 'bilibili.tv', 'www.bilibili.tv', 'b23.tv', 'notb23.tv', 'bilibili.com.invalid'].map(isBilibiliHost))
+      .toEqual([true, true, true, true, true, false, false]);
   });
 
   const video = [

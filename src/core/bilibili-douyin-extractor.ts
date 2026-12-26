@@ -12,7 +12,7 @@ export type PickMedia = {
 };
 
 export function isBilibiliHost(host: string) {
-  return /(?:^|\.)(?:bilibili\.com|b23\.tv)$/i.test(host);
+  return /(?:^|\.)(?:bilibili\.com|bilibili\.tv|b23\.tv)$/i.test(host);
 }
 
 export function isDouyinHost(host: string) {

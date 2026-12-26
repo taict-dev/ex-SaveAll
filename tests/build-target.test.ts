@@ -15,6 +15,7 @@ import {
 const storePageHosts = [
   "*://*.tiktok.com/*",
   "*://*.bilibili.com/*",
+  "*://*.bilibili.tv/*",
   "*://*.b23.tv/*",
   "*://*.douyin.com/*",
   "*://*.instagram.com/*",
@@ -65,6 +66,7 @@ const storeHosts = [
   "*://*.bilivideo.com/*",
   "*://*.bilivideo.cn/*",
   "*://*.hdslb.com/*",
+  "*://*.akamaized.net/*",
   "*://*.douyinvod.com/*",
   "*://*.douyinpic.com/*",
   "*://*.byteimg.com/*",

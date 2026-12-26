@@ -5,6 +5,7 @@ const directory = process.argv[2] ?? '.output/store-mv3';
 const ALLOWED_STORE_PAGE_HOSTS = new Set([
   '*://*.tiktok.com/*',
   '*://*.bilibili.com/*',
+  '*://*.bilibili.tv/*',
   '*://*.b23.tv/*',
   '*://*.douyin.com/*',
   '*://*.instagram.com/*',
@@ -54,6 +55,7 @@ const ALLOWED_STORE_HOSTS = new Set([
   '*://*.bilivideo.com/*',
   '*://*.bilivideo.cn/*',
   '*://*.hdslb.com/*',
+  '*://*.akamaized.net/*',
   '*://*.douyinvod.com/*',
   '*://*.douyinpic.com/*',
   '*://*.byteimg.com/*',
