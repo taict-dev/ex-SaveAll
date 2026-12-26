@@ -1,4 +1,4 @@
-import { pickFullPlayer } from '#full-adapters';
+import { companionDownloadRequest, pickFullPlayer } from '#full-adapters';
 import { isTikTokHost, type TikTokMedia } from '../src/core/tiktok-extractor';
 import { instagramTarget, requestInstagram } from '../src/core/ig-picker';
 import { isInstagramHost } from '../src/core/ig-extractor';
@@ -18,6 +18,7 @@ type PickedMedia = {
   title: string;
   url?: string;
   audioUrl?: string;
+  companionQuality?: 'best' | '1080' | '720' | 'audio';
   preview?: string;
   resolution: string;
   duration?: number;
@@ -28,7 +29,11 @@ type PickedMedia = {
 
 type ZipRequest = Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD_ZIP' }>;
 type MuxRequest = Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD_MUX' }>;
-type DownloadRequest = ZipRequest | MuxRequest | Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD' }>;
+type DownloadRequest =
+  | ZipRequest
+  | MuxRequest
+  | Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD' }>
+  | ReturnType<typeof companionDownloadRequest>;
 
 const minPickSize = 80;
 const onX = isXHost(location.hostname);
@@ -406,8 +411,12 @@ function mediaRow(item: PickedMedia, download: Download) {
   const details = node('div', 'details');
   details.append(node('div', 'title', item.title), info);
   row.append(details);
-  const { url, audioUrl } = item;
-  if (url && audioUrl) {
+  const { url, audioUrl, companionQuality } = item;
+  if (__BUILD_TARGET__ === 'full' && url && companionQuality) {
+    const save = button('Download');
+    save.onclick = () => download(save, companionDownloadRequest(url, companionQuality));
+    row.append(save);
+  } else if (url && audioUrl) {
     const save = button('Download');
     save.onclick = () => download(save, {
       type: 'QUICK_DOWNLOAD_MUX',
@@ -793,11 +802,11 @@ export default defineContentScript({
     async function download(control: HTMLButtonElement, request: DownloadRequest) {
       control.disabled = true;
       try {
-        const response = await chrome.runtime.sendMessage<DownloadRequest, { ok?: boolean; error?: string; job?: { tabId: number } }>(request);
+        const response = await chrome.runtime.sendMessage<DownloadRequest, { ok?: boolean; error?: string; message?: string; job?: { tabId: number } }>(request);
         const id = response?.job?.tabId;
         if (id !== undefined && id >= 0) tabId = id;
         if (control.isConnected && !control.hidden) {
-          notify(response?.ok && !response.error ? 'Download requested' : 'Could not start the download. Try again.');
+          notify(response?.ok && !response.error ? (response.message || 'Download requested') : (response?.error || 'Could not start the download. Try again.'));
         }
       } catch {
         if (control.isConnected && !control.hidden) notify('Could not reach the extension. Reload this page and try again.');

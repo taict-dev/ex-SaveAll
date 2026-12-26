@@ -42,20 +42,22 @@ it.each([
   { ...video, cipher: 'unsupported' },
   { ...video, drmFamilies: ['protected'] },
   { ...video, url: 'https://googlevideo.com.example.org/videoplayback' },
-])('keeps only the thumbnail for an unsupported stream %#', stream => {
+])('falls back to local companion items plus thumbnail for an unsupported stream %#', stream => {
   const result = extractYouTube({ videoDetails, streamingData: { adaptiveFormats: [stream, audio] } }, id);
-  expect(result?.items.map(item => item.url)).toEqual([preview]);
-  expect(result?.hint).toContain('unsupported');
+  expect(result?.items.some(item => item.companionQuality === 'best')).toBe(true);
+  expect(result?.items.some(item => item.kind === 'image' && item.url === preview)).toBe(true);
+  expect(result?.hint).toContain('companion');
 });
 
-it('keeps direct progressive MP4 with n query param and notes SABR for HD', () => {
+it('keeps direct progressive MP4 with n query param and offers companion HD for SABR', () => {
   const nProgressive = { ...progressive, url: progressive.url + '&n=abc123' };
   const result = extractYouTube({
     videoDetails,
     streamingData: { formats: [nProgressive], serverAbrStreamingUrl: 'https://r1.googlevideo.com/videoplayback' },
   }, id);
-  expect(result?.items[0]).toMatchObject({ url: nProgressive.url, resolution: '360p', audioUrl: undefined });
-  expect(result?.hint).toContain('SABR');
+  expect(result?.items.some(item => item.url === nProgressive.url && item.resolution === '360p')).toBe(true);
+  expect(result?.items.some(item => item.companionQuality === '1080')).toBe(true);
+  expect(result?.hint).toContain('companion');
 });
 
 it('blocks licensed responses even when a direct format exists', () => {

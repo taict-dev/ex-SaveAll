@@ -1,4 +1,5 @@
 import { defineBackground } from "wxt/utils/define-background";
+import { handleFullRuntimeMessage } from "#full-adapters";
 import { getRegisteredAdapters } from "../src/adapters/registry";
 import { getStoreHostPermissions } from "../src/config/build-target";
 import { DownloadManager } from "../src/core/download-manager";
@@ -549,6 +550,7 @@ export default defineBackground(() => {
       case "RETRY_DOWNLOAD":
         return respond(manager.retryDownload(request.jobId).then(jobResponse));
       default:
+        if (__BUILD_TARGET__ === "full" && handleFullRuntimeMessage(request, sendResponse)) return true;
         return false;
     }
   });

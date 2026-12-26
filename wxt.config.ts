@@ -35,7 +35,9 @@ export default defineConfig({
   manifest: {
     name: isFullTarget(target) ? 'SaveAll (Full)' : 'SaveAll',
     description: 'All-in-One Creator Media Grabber',
-    permissions: ['activeTab', 'storage', 'downloads', 'declarativeNetRequest', 'offscreen', 'sidePanel', 'webRequest'],
+    permissions: isFullTarget(target)
+      ? ['activeTab', 'storage', 'downloads', 'declarativeNetRequest', 'offscreen', 'sidePanel', 'webRequest', 'nativeMessaging']
+      : ['activeTab', 'storage', 'downloads', 'declarativeNetRequest', 'offscreen', 'sidePanel', 'webRequest'],
     host_permissions: isFullTarget(target) ? ['http://*/*', 'https://*/*'] : getStoreHostPermissions(),
     side_panel: { default_path: 'sidepanel.html' },
   },

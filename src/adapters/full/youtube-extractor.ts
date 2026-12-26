@@ -32,7 +32,7 @@ export type PlayerResponse = {
 };
 
 type Item = {
-  kind: 'video' | 'image';
+  kind: 'video' | 'audio' | 'image';
   title: string;
   resolution: string;
   preview?: string;
@@ -40,6 +40,7 @@ type Item = {
   sizeBytes?: number;
   url?: string;
   audioUrl?: string;
+  companionQuality?: 'best' | '1080' | '720' | 'audio';
 };
 
 function direct(format: Format, kind: 'audio' | 'video') {
@@ -88,17 +89,34 @@ export function extractYouTube(response: PlayerResponse, id: string) {
     ...adaptive.filter(f => audio && direct(f, 'video')).map(video => ({ video, audio })),
   ];
   candidates.sort((a, b) => pixels(b.video) - pixels(a.video) || bitrate(a.video, b.video));
+  const duration = Number(details.lengthSeconds) || undefined;
+  const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`;
+  const companionItems: Item[] = [
+    { kind: 'video', title, url: watchUrl, companionQuality: 'best', preview: thumbnail?.url, duration, resolution: 'Best MP4 · yt-dlp' },
+    { kind: 'video', title, url: watchUrl, companionQuality: '1080', preview: thumbnail?.url, duration, resolution: '1080p MP4 · yt-dlp' },
+    { kind: 'video', title, url: watchUrl, companionQuality: '720', preview: thumbnail?.url, duration, resolution: '720p MP4 · yt-dlp' },
+    { kind: 'audio', title, url: watchUrl, companionQuality: 'audio', preview: thumbnail?.url, duration, resolution: 'Audio M4A · yt-dlp' },
+  ];
+
   const best = candidates[0];
-  if (!best) return { items, hint: 'No direct MP4 with audio. DRM and signatureCipher streams are unsupported.' };
+  if (!best) {
+    return {
+      items: [...companionItems, ...items],
+      hint: 'Requires local yt-dlp companion (run companion/install-native-host.sh once).',
+    };
+  }
 
   const size = Number(best.video.contentLength) + (best.audio ? Number(best.audio.contentLength) : 0);
   items.unshift({
     kind: 'video', title, url: best.video.url, audioUrl: best.audio?.url,
-    preview: thumbnail?.url, duration: Number(details.lengthSeconds) || undefined,
+    preview: thumbnail?.url, duration,
     resolution: resolution(best.video), sizeBytes: Number.isSafeInteger(size) && size > 0 ? size : undefined,
   });
-  const hint = !best.audio && data.serverAbrStreamingUrl
-    ? 'Direct MP4 (HD streams use YouTube SABR protocol).'
-    : '';
-  return { items, hint };
+  if (!best.audio && data.serverAbrStreamingUrl) {
+    return {
+      items: [...companionItems, ...items],
+      hint: 'HD uses local yt-dlp companion; direct MP4 (360p) works without installing anything.',
+    };
+  }
+  return { items, hint: '' };
 }

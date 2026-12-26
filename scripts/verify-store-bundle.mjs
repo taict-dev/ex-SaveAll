@@ -20,7 +20,7 @@ const ALLOWED_STORE_HOSTS = new Set([
   '*://*.tiktokcdn-us.com/*',
   '*://*.byteoversea.com/*',
 ]);
-const forbidden = /youtube|youtu\.be|googlevideo|ytimg|ytInitialPlayerResponse|signatureCipher|saveall-player-(?:request|response)/i;
+const forbidden = /youtube|youtu\.be|googlevideo|ytimg|ytInitialPlayerResponse|signatureCipher|saveall-player-(?:request|response)|nativeMessaging|com\.saveall\.ytdlp|yt-dlp|QUICK_DOWNLOAD_COMPANION/i;
 const textFile = /\.(?:[cm]?[jt]sx?|json|html?|css|txt|map|svg|xml)$/i;
 const apiPermission = /^(?:[a-zA-Z]\w*|downloads\.(?:open|ui)|identity\.email|system\.(?:cpu|display|memory|storage))$/;
 const bundleFiles = new Set();
