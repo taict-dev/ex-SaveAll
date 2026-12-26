@@ -113,15 +113,15 @@ function buildCompanionItems(
     companionQuality: 'audio',
     preview,
     duration,
-    resolution: 'Audio M4A · yt-dlp',
+    resolution: 'Audio M4A',
     sizeBytes: audioBytes > 0 && Number.isSafeInteger(audioBytes) ? audioBytes : undefined,
   };
 
   if (byHeight.size === 0) {
     return [
-      { kind: 'video', title, url: watchUrl, companionQuality: 'best', preview, duration, resolution: 'Best MP4 · yt-dlp' },
-      { kind: 'video', title, url: watchUrl, companionQuality: '1080', preview, duration, resolution: '1080p MP4 · yt-dlp' },
-      { kind: 'video', title, url: watchUrl, companionQuality: '720', preview, duration, resolution: '720p MP4 · yt-dlp' },
+      { kind: 'video', title, url: watchUrl, companionQuality: 'best', preview, duration, resolution: 'Best MP4' },
+      { kind: 'video', title, url: watchUrl, companionQuality: '1080', preview, duration, resolution: '1080p MP4' },
+      { kind: 'video', title, url: watchUrl, companionQuality: '720', preview, duration, resolution: '720p MP4' },
       audioItem,
     ];
   }
@@ -138,7 +138,7 @@ function buildCompanionItems(
         companionQuality: `${height}`,
         preview,
         duration,
-        resolution: `${tierLabel(format)} MP4 · yt-dlp`,
+        resolution: `${tierLabel(format)} MP4`,
         sizeBytes: totalBytes > 0 && Number.isSafeInteger(totalBytes) ? totalBytes : undefined,
       };
     }),
@@ -192,7 +192,7 @@ export function extractYouTube(response: PlayerResponse, id: string) {
   if (!best) {
     return {
       items: [...companionItems, ...items],
-      hint: 'Requires local yt-dlp companion (run companion/install-native-host.sh once).',
+      hint: 'Requires local companion (run companion/install-native-host.sh once).',
     };
   }
 
@@ -208,7 +208,7 @@ export function extractYouTube(response: PlayerResponse, id: string) {
   if ((!best.audio && data.serverAbrStreamingUrl) || (!best.audio && hasHigherAdaptive)) {
     return {
       items: [...companionItems, ...items],
-      hint: `HD/4K/8K uses local yt-dlp companion; direct MP4 (${resolution(best.video) || '360p'}) works without installing anything.`,
+      hint: `HD/4K/8K uses local companion; direct MP4 (${resolution(best.video) || '360p'}) works without installing anything.`,
     };
   }
   return { items, hint: '' };

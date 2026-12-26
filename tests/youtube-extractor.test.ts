@@ -86,13 +86,13 @@ it('lists dynamic 8K/4K/2K/1080p/720p/480p tiers from adaptiveFormats with estim
     r: i.resolution,
     s: i.sizeBytes,
   }))).toEqual([
-    { q: '4320', r: '8K (4320p) MP4 · yt-dlp', s: 9100 },
-    { q: '2160', r: '4K (2160p) MP4 · yt-dlp', s: 3600 },
-    { q: '1440', r: '2K (1440p) MP4 · yt-dlp', s: 2100 },
-    { q: '1080', r: '1080p MP4 · yt-dlp', s: 1100 },
-    { q: '720', r: '720p MP4 · yt-dlp', s: 600 },
-    { q: '480', r: '480p MP4 · yt-dlp', s: 350 },
-    { q: 'audio', r: 'Audio M4A · yt-dlp', s: 100 },
+    { q: '4320', r: '8K (4320p) MP4', s: 9100 },
+    { q: '2160', r: '4K (2160p) MP4', s: 3600 },
+    { q: '1440', r: '2K (1440p) MP4', s: 2100 },
+    { q: '1080', r: '1080p MP4', s: 1100 },
+    { q: '720', r: '720p MP4', s: 600 },
+    { q: '480', r: '480p MP4', s: 350 },
+    { q: 'audio', r: 'Audio M4A', s: 100 },
   ]);
   expect(result?.items.some(i => i.resolution === '360p' && !i.companionQuality)).toBe(true);
 });
