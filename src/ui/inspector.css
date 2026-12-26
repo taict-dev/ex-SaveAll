@@ -151,6 +151,32 @@ kbd {
   font-size: 12px;
 }
 
+.naming-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.naming-label {
+  flex: none;
+  font-weight: 600;
+}
+
+.naming-select {
+  min-width: 0;
+  flex: 1;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--subtle);
+  color: var(--text);
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 11.5px;
+}
+
 .notice {
   padding: 8px 10px;
   border-radius: 8px;

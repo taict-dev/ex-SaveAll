@@ -2,6 +2,13 @@ import type { RuntimeRequest } from "../core/types";
 import "./inspector.css";
 
 const SITE_URL = "https://saveall.taict.dev";
+const NAMING_KEY = "saveall_naming_template";
+const NAMING_PRESETS: readonly [string, string][] = [
+  ["", "Default (title only)"],
+  ["{platform}_{date}_{title}", "{platform}_{date}_{title}"],
+  ["{platform}/{date}_{title}", "{platform}/{date}_{title}"],
+  ["{date}_{title}", "{date}_{title}"],
+];
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -51,11 +58,28 @@ export function mountInspector(root: HTMLElement, mode: "popup" | "sidepanel"): 
   );
   shortcutCard.append(keys, shortcutText);
 
+  const namingRow = element("label", "naming-row");
+  const namingSelect = element("select", "naming-select");
+  namingSelect.setAttribute("aria-label", "Filename format");
+  for (const [value, label] of NAMING_PRESETS) {
+    const option = element("option", "", label);
+    option.value = value;
+    namingSelect.append(option);
+  }
+  void chrome.storage.local.get(NAMING_KEY).then((data) => {
+    const saved = data[NAMING_KEY];
+    if (typeof saved === "string") namingSelect.value = saved;
+  }).catch(() => {});
+  namingSelect.addEventListener("change", () => {
+    void chrome.storage.local.set({ [NAMING_KEY]: namingSelect.value }).catch(() => {});
+  });
+  namingRow.append(element("span", "naming-label", "File name"), namingSelect);
+
   const notice = element("p", "notice");
   notice.setAttribute("role", "alert");
   notice.hidden = true;
 
-  hero.append(hint, pick, shortcutCard, notice);
+  hero.append(hint, pick, shortcutCard, namingRow, notice);
 
   const footer = element("footer", "footer");
   const guide = element("a", "site-link", "saveall.taict.dev");

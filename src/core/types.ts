@@ -108,6 +108,9 @@ export type RuntimeRequest =
   | { type: 'QUICK_DOWNLOAD'; url: string; kind: MediaKind; title?: string; referrer?: string }
   | { type: 'QUICK_DOWNLOAD_MUX'; videoUrl: string; audioUrl: string; title?: string; referrer?: string }
   | { type: 'QUICK_DOWNLOAD_AUDIO'; videoUrl: string; title?: string; referrer?: string }
+  | { type: 'QUICK_CONVERT_IMAGE'; url: string; format: 'png' | 'jpeg'; title?: string; referrer?: string }
+  | { type: 'DOWNLOAD_PROGRESS'; jobId: string; stage: 'downloading' | 'muxing' | 'extracting' | 'done'; percent?: number }
+  | { type: 'OFFSCREEN_PROGRESS'; jobId: string; stage: 'downloading' | 'muxing' | 'extracting' | 'done'; percent?: number }
   | { type: 'QUICK_DOWNLOAD_ZIP'; entries: Array<{ url: string; filename: string; kind: MediaKind }>; convert?: ImageConvertOptions }
   | { type: 'START_DOWNLOAD'; tabId: number; mediaId: string; variantId: string; filename?: string; referrer?: string }
   | { type: 'CONVERT_AND_DOWNLOAD_IMAGE'; tabId: number; mediaId: string; variantId: string; options: ImageConvertOptions; filename?: string }

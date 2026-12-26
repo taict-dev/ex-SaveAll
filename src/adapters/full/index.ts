@@ -1,5 +1,5 @@
 import { createPlatformAdapter, type PlatformAdapter } from '../platforms';
-import { requestCompanionDownload, type CompanionDownloadRequest } from './companion';
+import { requestCompanionCheck, requestCompanionDownload, type CompanionCheckRequest, type CompanionDownloadRequest } from './companion';
 import { installPlayerBridge, pickPlayer } from './youtube-picker';
 
 const shortHost = 'youtu.be';
@@ -27,10 +27,21 @@ export function companionDownloadRequest(url: string, quality: CompanionDownload
   return { type: 'QUICK_DOWNLOAD_COMPANION', url, quality };
 }
 
+export function companionCheckRequest(): CompanionCheckRequest {
+  return { type: 'CHECK_COMPANION' };
+}
+
 export function handleFullRuntimeMessage(
   request: { type?: string; url?: string; quality?: string },
   sendResponse: (response: unknown) => void,
 ): boolean {
+  if (request?.type === 'CHECK_COMPANION') {
+    void requestCompanionCheck().then(
+      sendResponse,
+      (error: unknown) => sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) }),
+    );
+    return true;
+  }
   if (request?.type !== 'QUICK_DOWNLOAD_COMPANION' || typeof request.url !== 'string') return false;
   const rawQuality = request.quality;
   const quality = rawQuality === 'best' || rawQuality === 'audio' || (typeof rawQuality === 'string' && /^\d{3,4}$/.test(rawQuality))

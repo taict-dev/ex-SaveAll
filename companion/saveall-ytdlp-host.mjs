@@ -58,10 +58,13 @@ async function handleMessage(message) {
     return { ok: false, error: 'Invalid request payload.' };
   }
   if (message.action === 'ping') {
-    const res = await runCommand('yt-dlp', ['--version']);
-    return res.code === 0
-      ? { ok: true, available: true, version: res.stdout.trim() }
-      : { ok: true, available: false, error: 'yt-dlp is not installed or not in PATH.' };
+    const [ytdlp, ffmpeg] = await Promise.all([
+      runCommand('yt-dlp', ['--version']),
+      runCommand('ffmpeg', ['-version']),
+    ]);
+    return ytdlp.code === 0
+      ? { ok: true, available: true, version: ytdlp.stdout.trim(), ffmpegAvailable: ffmpeg.code === 0 }
+      : { ok: true, available: false, ffmpegAvailable: ffmpeg.code === 0, error: 'yt-dlp is not installed or not in PATH.' };
   }
   if (message.action === 'download') {
     if (!isAllowedUrl(message.url)) {

@@ -178,26 +178,71 @@ async function downloadDashStream(message: Extract<OffscreenRequest, { type: "DO
   return storeStream(message.jobId, tracks, mimeType);
 }
 
+function emitProgress(jobId: string, stage: "downloading" | "muxing" | "extracting" | "done", percent?: number): void {
+  void chrome.runtime.sendMessage({ type: "OFFSCREEN_PROGRESS", jobId, stage, percent }).catch(() => {});
+}
+
+async function readBytesWithProgress(response: Response, onChunk: (loaded: number, total: number) => void): Promise<Uint8Array> {
+  const total = Number(response.headers.get("content-length")) || 0;
+  const reader = response.body?.getReader();
+  if (!reader) return new Uint8Array(await response.arrayBuffer());
+  const chunks: Uint8Array[] = [];
+  let loaded = 0;
+  let lastEmit = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    loaded += value.byteLength;
+    const now = Date.now();
+    if (now - lastEmit >= 180) {
+      lastEmit = now;
+      onChunk(loaded, total);
+    }
+  }
+  onChunk(loaded, total || loaded);
+  return concatUint8Arrays(chunks);
+}
+
 async function muxVideoAndAudio(message: Extract<OffscreenRequest, { type: "MUX_VIDEO_AUDIO" }>) {
   const [videoResponse, audioResponse] = await Promise.all([
     fetchResponse(message.videoUrl),
     fetchResponse(message.audioUrl),
   ]);
-  const [videoBuffer, audioBuffer] = await Promise.all([
-    videoResponse.arrayBuffer(),
-    audioResponse.arrayBuffer(),
+  const videoTotal = Number(videoResponse.headers.get("content-length")) || 0;
+  const audioTotal = Number(audioResponse.headers.get("content-length")) || 0;
+  const expected = videoTotal + audioTotal;
+  let videoLoaded = 0;
+  let audioLoaded = 0;
+  const report = () => {
+    const percent = expected > 0 ? Math.min(99, Math.round(((videoLoaded + audioLoaded) / expected) * 100)) : undefined;
+    emitProgress(message.jobId, "downloading", percent);
+  };
+  emitProgress(message.jobId, "downloading", 0);
+  const [videoBytes, audioBytes] = await Promise.all([
+    readBytesWithProgress(videoResponse, (n) => { videoLoaded = n; report(); }),
+    readBytesWithProgress(audioResponse, (n) => { audioLoaded = n; report(); }),
   ]);
-  const muxed = muxVideoAndAudioMp4(new Uint8Array(videoBuffer), new Uint8Array(audioBuffer));
+  emitProgress(message.jobId, "muxing");
+  const muxed = muxVideoAndAudioMp4(videoBytes, audioBytes);
   const mimeType = "video/mp4";
   const blob = new Blob([streamPart(muxed)], { type: mimeType });
+  emitProgress(message.jobId, "done", 100);
   return { ...storeBlob(message.jobId, blob), mimeType };
 }
 
 async function extractAudio(message: Extract<OffscreenRequest, { type: "EXTRACT_AUDIO" }>) {
+  emitProgress(message.jobId, "downloading", 0);
   const response = await fetchResponse(message.videoUrl);
-  const extracted = extractAudioTrackMp4(new Uint8Array(await response.arrayBuffer()));
+  const videoBytes = await readBytesWithProgress(response, (loaded, total) => {
+    const percent = total > 0 ? Math.min(99, Math.round((loaded / total) * 100)) : undefined;
+    emitProgress(message.jobId, "downloading", percent);
+  });
+  emitProgress(message.jobId, "extracting");
+  const extracted = extractAudioTrackMp4(videoBytes);
   const mimeType = "audio/mp4";
   const blob = new Blob([streamPart(extracted)], { type: mimeType });
+  emitProgress(message.jobId, "done", 100);
   return { ...storeBlob(message.jobId, blob), mimeType };
 }
 

@@ -3,6 +3,7 @@ import { handleFullRuntimeMessage } from "#full-adapters";
 import { getRegisteredAdapters } from "../src/adapters/registry";
 import { getStoreHostPermissions } from "../src/config/build-target";
 import { DownloadManager } from "../src/core/download-manager";
+import { formatMediaFilename } from "../src/core/naming";
 import { extractOgImage } from "../src/core/search-image-extractor";
 import { rewriteToMaxRes } from "../src/core/max-res-rewriter";
 import { classifyMediaKind, mergeCandidatesIntoState, parseContentLength, sanitizeFilename, stripByteRangeParams } from "../src/core/media-resolver";
@@ -189,20 +190,58 @@ export default defineBackground(() => {
   }
 
   const blobsReady = recoverBlobDownloads().catch(reportBlobError);
+  const offscreenTabs = new Map<string, number>();
+
+  function isPublicHttpUrl(raw: string): URL | undefined {
+    let parsed: URL;
+    try { parsed = new URL(raw); } catch { return undefined; }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (!host || host === "localhost" || host.endsWith(".local") || host.endsWith(".internal") || host === "::1" || host === "0.0.0.0") return undefined;
+    if (/^(?:fe80|fc|fd)/i.test(host)) return undefined;
+    const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (ipv4) {
+      const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+      if (a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) return undefined;
+    }
+    return parsed;
+  }
+
+  async function cleanupOffscreenDnrRules(): Promise<void> {
+    if (!chrome.declarativeNetRequest?.getSessionRules) return;
+    const existing = await chrome.declarativeNetRequest.getSessionRules();
+    const staleIds = existing.filter((rule) => rule.id >= 500000 && rule.id <= 599999).map((rule) => rule.id);
+    if (staleIds.length) await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: staleIds });
+  }
+  void cleanupOffscreenDnrRules().catch(() => {});
+
+  async function resolveQuickFilename(rawTitle: string, ext: string, referrer?: string): Promise<string> {
+    const cleanExt = ext.replace(/^\./, "").toLowerCase();
+    const stored = await chrome.storage.local.get("saveall_naming_template").catch(() => ({} as Record<string, unknown>));
+    const template = typeof stored.saveall_naming_template === "string" ? stored.saveall_naming_template.trim() : "";
+    if (!template) {
+      return sanitizeFilename(rawTitle.toLowerCase().endsWith("." + cleanExt) ? rawTitle : rawTitle + "." + cleanExt);
+    }
+    const platform = (() => {
+      try {
+        return referrer ? new URL(referrer).hostname.replace(/^www\./, "").split(".")[0] : "web";
+      } catch {
+        return "web";
+      }
+    })();
+    const date = new Date().toISOString().slice(0, 10);
+    return formatMediaFilename(template, { platform, author: "media", date, title: rawTitle, ext: cleanExt });
+  }
 
   async function probeOgImage(rawUrl: string) {
-    let parsed: URL;
-    try {
-      parsed = new URL(rawUrl);
-    } catch {
-      return { ok: false };
-    }
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return { ok: false };
+    const parsed = isPublicHttpUrl(rawUrl);
+    if (!parsed) return { ok: false };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 4000);
     try {
       const response = await fetch(parsed.href, { signal: controller.signal, credentials: "omit" });
       if (!response.ok) return { ok: false };
+      if (response.url && !isPublicHttpUrl(response.url)) return { ok: false };
       const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
       if (!contentType.includes("text/html") && !contentType.includes("application/xhtml")) return { ok: false };
       const reader = response.body?.getReader();
@@ -416,7 +455,7 @@ export default defineBackground(() => {
     const dataExt = url.match(/^data:image\/(jpeg|jpg|png|webp|gif|avif|bmp);base64,/i)?.[1]?.toLowerCase();
     const fallback = dataExt ? "." + (dataExt === "jpeg" ? "jpg" : dataExt) : request.kind === "image" ? ".jpg" : request.kind === "audio" ? ".mp3" : ".mp4";
     const ext = new URL(url).pathname.match(/\.[a-z0-9]{1,10}$/i)?.[0] ?? fallback;
-    const filename = sanitizeFilename(title.toLowerCase().endsWith(ext.toLowerCase()) ? title : title + ext);
+    const filename = await resolveQuickFilename(title, ext, request.referrer);
     return manager.startDownload({
       tabId,
       mediaId: "quick-" + crypto.randomUUID(),
@@ -469,31 +508,57 @@ export default defineBackground(() => {
     }
   }
 
-  async function quickDownloadMux(request: Extract<RuntimeRequest, { type: "QUICK_DOWNLOAD_MUX" }>) {
+  async function quickDownloadMux(request: Extract<RuntimeRequest, { type: "QUICK_DOWNLOAD_MUX" }>, tabId: number) {
     const videoUrl = mediaSourceUrl(request.videoUrl, "video");
     const audioUrl = mediaSourceUrl(request.audioUrl, "audio");
     const title = request.title?.trim() || "video";
-    const filename = sanitizeFilename(title.toLowerCase().endsWith(".mp4") ? title : title + ".mp4");
-    return withReferrerRules([videoUrl, audioUrl], request.referrer, () => downloadBlob({
-      target: "offscreen",
-      type: "MUX_VIDEO_AUDIO",
-      jobId: crypto.randomUUID(),
-      videoUrl,
-      audioUrl,
-      filename,
-    }, filename));
+    const filename = await resolveQuickFilename(title, ".mp4", request.referrer);
+    const jobId = crypto.randomUUID();
+    if (tabId >= 0) offscreenTabs.set(jobId, tabId);
+    try {
+      return await withReferrerRules([videoUrl, audioUrl], request.referrer, () => downloadBlob({
+        target: "offscreen",
+        type: "MUX_VIDEO_AUDIO",
+        jobId,
+        videoUrl,
+        audioUrl,
+        filename,
+      }, filename));
+    } finally {
+      offscreenTabs.delete(jobId);
+    }
   }
 
-  async function quickDownloadAudio(request: Extract<RuntimeRequest, { type: "QUICK_DOWNLOAD_AUDIO" }>) {
+  async function quickDownloadAudio(request: Extract<RuntimeRequest, { type: "QUICK_DOWNLOAD_AUDIO" }>, tabId: number) {
     const videoUrl = mediaSourceUrl(request.videoUrl, "video");
-    const title = (request.title?.trim() || "audio").replace(/\.[a-z0-9]{1,6}$/i, "");
-    const filename = sanitizeFilename(title + "_audio.m4a");
-    return withReferrerRules([videoUrl], request.referrer, () => downloadBlob({
+    const title = (request.title?.trim() || "audio").replace(/\.[a-z0-9]{1,6}$/i, "") + "_audio";
+    const filename = await resolveQuickFilename(title, ".m4a", request.referrer);
+    const jobId = crypto.randomUUID();
+    if (tabId >= 0) offscreenTabs.set(jobId, tabId);
+    try {
+      return await withReferrerRules([videoUrl], request.referrer, () => downloadBlob({
+        target: "offscreen",
+        type: "EXTRACT_AUDIO",
+        jobId,
+        videoUrl,
+        filename,
+      }, filename));
+    } finally {
+      offscreenTabs.delete(jobId);
+    }
+  }
+
+  async function quickConvertImage(request: Extract<RuntimeRequest, { type: "QUICK_CONVERT_IMAGE" }>) {
+    const url = rewriteToMaxRes(request.url).url;
+    const ext = request.format === "jpeg" ? "jpg" : "png";
+    const title = (request.title?.trim() || "image").replace(/\.[a-z0-9]{1,6}$/i, "");
+    const filename = await resolveQuickFilename(title, ext, request.referrer);
+    return withReferrerRules([url], request.referrer, () => downloadBlob({
       target: "offscreen",
-      type: "EXTRACT_AUDIO",
+      type: "CONVERT_IMAGE",
       jobId: crypto.randomUUID(),
-      videoUrl,
-      filename,
+      url,
+      options: { format: request.format, quality: 0.92 },
     }, filename));
   }
 
@@ -641,10 +706,24 @@ export default defineBackground(() => {
           return { ok: true, job };
         }));
       }
+      case "OFFSCREEN_PROGRESS": {
+        const targetTabId = offscreenTabs.get(request.jobId);
+        if (targetTabId !== undefined) {
+          void chrome.tabs.sendMessage(targetTabId, {
+            type: "DOWNLOAD_PROGRESS",
+            jobId: request.jobId,
+            stage: request.stage,
+            percent: request.percent,
+          } satisfies RuntimeRequest).catch(() => {});
+        }
+        return false;
+      }
       case "QUICK_DOWNLOAD_MUX":
-        return respond(quickDownloadMux(request));
+        return respond(quickDownloadMux(request, sender.tab?.id ?? -1));
       case "QUICK_DOWNLOAD_AUDIO":
-        return respond(quickDownloadAudio(request));
+        return respond(quickDownloadAudio(request, sender.tab?.id ?? -1));
+      case "QUICK_CONVERT_IMAGE":
+        return respond(quickConvertImage(request));
       case "QUICK_DOWNLOAD_ZIP":
         return respond(quickDownloadZip(request));
       case "CANCEL_DOWNLOAD":

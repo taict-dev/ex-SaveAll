@@ -8,3 +8,6 @@ export const handleFullRuntimeMessage: typeof import('./full/index').handleFullR
 export const companionDownloadRequest: typeof import('./full/index').companionDownloadRequest = () => {
   throw new Error('Unavailable in this build.');
 };
+export const companionCheckRequest: typeof import('./full/index').companionCheckRequest = () => {
+  throw new Error('Unavailable in this build.');
+};

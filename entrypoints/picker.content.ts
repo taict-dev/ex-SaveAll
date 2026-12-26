@@ -5,7 +5,7 @@ import { isBilibiliHost, isDouyinHost, type PickMedia } from '../src/core/bilibi
 import { getRegisteredAdapters } from '../src/adapters/registry';
 import { backgroundUrls, bestImage, httpUrl, isProgressiveMp4, nativeSources } from '../src/core/generic-media';
 import { findGoogleLandingPage, resolveSearchImage } from '../src/core/search-image-extractor';
-import { companionDownloadRequest, pickFullPlayer } from '#full-adapters';
+import { companionCheckRequest, companionDownloadRequest, pickFullPlayer } from '#full-adapters';
 import { isTikTokHost, type TikTokMedia } from '../src/core/tiktok-extractor';
 import { instagramTarget, requestInstagram } from '../src/core/ig-picker';
 import { isInstagramHost } from '../src/core/ig-extractor';
@@ -43,6 +43,7 @@ type DownloadRequest =
   | ZipRequest
   | MuxRequest
   | Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD_AUDIO' }>
+  | Extract<RuntimeRequest, { type: 'QUICK_CONVERT_IMAGE' }>
   | Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD' }>
   | ReturnType<typeof companionDownloadRequest>;
 
@@ -270,6 +271,9 @@ const styles = `
   .close { padding: 0; width: 28px; height: 28px; font-size: 19px; border: 0; }
   .list { overflow: auto; overscroll-behavior: contain; padding: 4px 12px; }
   .item { padding: 8px 0; }
+  .item-actions { flex: none; display: inline-flex; flex-direction: column; align-items: stretch; gap: 4px; }
+  .item-sub { display: inline-flex; gap: 4px; }
+  .item-sub button { flex: 1; padding: 3px 6px; font-size: 10.5px; }
   .item + .item { border-top: 1px solid var(--line); }
   .preview { width: 52px; height: 46px; border-radius: 6px; object-fit: cover; background: var(--subtle); display: grid; place-items: center; }
   .details { flex: 1; min-width: 0; }
@@ -429,9 +433,27 @@ function mediaRow(item: PickedMedia, download: Download) {
     });
     row.append(save);
   } else if (url) {
+    const actions = node('div', 'item-actions');
     const save = button('Download');
     save.onclick = () => download(save, quickRequest(item, url));
-    row.append(save);
+    actions.append(save);
+    if (item.kind === 'image' && !item.companionQuality && /^(?:https?:|data:image\/)/i.test(url)) {
+      const sub = node('div', 'item-sub');
+      const png = button('PNG');
+      png.onclick = () => download(png, { type: 'QUICK_CONVERT_IMAGE', url, format: 'png', title: item.title, referrer: location.href });
+      const jpg = button('JPG');
+      jpg.onclick = () => download(jpg, { type: 'QUICK_CONVERT_IMAGE', url, format: 'jpeg', title: item.title, referrer: location.href });
+      sub.append(png, jpg);
+      actions.append(sub);
+    } else if (item.kind === 'video' && !item.audioUrl && !item.companionQuality && /^https?:\/\//i.test(url) && !/\.(?:m3u8|mpd)(?:$|[?#])/i.test(url)) {
+      const sub = node('div', 'item-sub');
+      const m4a = button('M4A');
+      m4a.title = 'Extract audio track (M4A)';
+      m4a.onclick = () => download(m4a, { type: 'QUICK_DOWNLOAD_AUDIO', videoUrl: url, title: item.title, referrer: location.href });
+      sub.append(m4a);
+      actions.append(sub);
+    }
+    row.append(actions);
   } else {
     row.append(node('span', 'hint', 'Stream'));
   }
@@ -664,7 +686,30 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
     const result = pickFullPlayer(target);
     if (result) {
       for (const item of result.items) add(item);
-      if (result.hint) list.append(node('p', 'hint', result.hint));
+      if (result.hint) {
+        const hintEl = node('p', 'hint', result.hint);
+        const check = button('Check helper');
+        check.style.marginLeft = '6px';
+        check.onclick = async () => {
+          check.disabled = true;
+          check.textContent = 'Checking…';
+          try {
+            const res = await chrome.runtime.sendMessage<ReturnType<typeof companionCheckRequest>, { ok?: boolean; available?: boolean; version?: string; ffmpegAvailable?: boolean; error?: string }>(companionCheckRequest());
+            if (!check.isConnected) return;
+            if (res?.ok && res.available) {
+              check.textContent = res.ffmpegAvailable ? `Ready (${res.version || 'OK'})` : 'Missing ffmpeg';
+            } else {
+              check.textContent = 'Not installed';
+            }
+          } catch {
+            if (check.isConnected) check.textContent = 'Error';
+          } finally {
+            if (check.isConnected) check.disabled = false;
+          }
+        };
+        hintEl.append(check);
+        list.append(hintEl);
+      }
       return entries;
     }
   }
@@ -851,7 +896,15 @@ export default defineContentScript({
       noticeTimer = window.setTimeout(() => { notice.hidden = true; }, 2200);
     }
 
+    let activeProgressControl: { button: HTMLButtonElement; label: string } | undefined;
+
     async function download(control: HTMLButtonElement, request: DownloadRequest) {
+      const originalLabel = control.textContent ?? 'Download';
+      const tracksProgress = request.type === 'QUICK_DOWNLOAD_MUX' || request.type === 'QUICK_DOWNLOAD_AUDIO';
+      if (tracksProgress) {
+        activeProgressControl = { button: control, label: originalLabel };
+        control.textContent = '0%';
+      }
       control.disabled = true;
       try {
         const response = await chrome.runtime.sendMessage<DownloadRequest, { ok?: boolean; error?: string; message?: string; job?: { tabId: number } }>(request);
@@ -863,6 +916,8 @@ export default defineContentScript({
       } catch {
         if (control.isConnected && !control.hidden) notify('Could not reach the extension. Reload this page and try again.');
       } finally {
+        if (activeProgressControl?.button === control) activeProgressControl = undefined;
+        control.textContent = originalLabel;
         control.disabled = false;
       }
     }
@@ -1080,6 +1135,16 @@ export default defineContentScript({
     };
 
     function onMessage(message: RuntimeRequest, sender: chrome.runtime.MessageSender, reply: (response: { ok: boolean }) => void) {
+      if (message?.type === 'DOWNLOAD_PROGRESS') {
+        const active = activeProgressControl;
+        if (active && active.button.isConnected) {
+          if (message.stage === 'muxing') active.button.textContent = 'Muxing…';
+          else if (message.stage === 'extracting') active.button.textContent = 'Extracting…';
+          else if (message.stage === 'downloading' && typeof message.percent === 'number') active.button.textContent = `${message.percent}%`;
+          else if (message.stage === 'done') active.button.textContent = 'Saving…';
+        }
+        return false;
+      }
       if (message?.type !== 'START_PICKER' && message?.type !== 'STOP_PICKER') return false;
       reset();
       if (message.type === 'START_PICKER') {
