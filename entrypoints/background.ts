@@ -399,6 +399,19 @@ export default defineBackground(() => {
     }, filename);
   }
 
+  async function quickDownloadAudio(request: Extract<RuntimeRequest, { type: "QUICK_DOWNLOAD_AUDIO" }>) {
+    const videoUrl = mediaSourceUrl(request.videoUrl, "video");
+    const title = (request.title?.trim() || "audio").replace(/\.[a-z0-9]{1,6}$/i, "");
+    const filename = sanitizeFilename(title + "_audio.m4a");
+    return downloadBlob({
+      target: "offscreen",
+      type: "EXTRACT_AUDIO",
+      jobId: crypto.randomUUID(),
+      videoUrl,
+      filename,
+    }, filename);
+  }
+
   async function quickDownloadZip(request: QuickDownloadZipRequest) {
     const entries: ZipJobEntry[] = request.entries.map(({ url, filename, kind }) => ({
       url: kind === "image" ? rewriteToMaxRes(url).url : mediaSourceUrl(url, kind),
@@ -543,6 +556,8 @@ export default defineBackground(() => {
       }
       case "QUICK_DOWNLOAD_MUX":
         return respond(quickDownloadMux(request));
+      case "QUICK_DOWNLOAD_AUDIO":
+        return respond(quickDownloadAudio(request));
       case "QUICK_DOWNLOAD_ZIP":
         return respond(quickDownloadZip(request));
       case "CANCEL_DOWNLOAD":

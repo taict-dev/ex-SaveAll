@@ -336,3 +336,215 @@ export function muxVideoAndAudioMp4(videoBytes: Uint8Array, audioBytes: Uint8Arr
   const finalMdat = makeBox('mdat', concatBytes([videoPayload, audioPayload]));
   return concatBytes([ftypOut, finalMoov, finalMdat]);
 }
+
+function readTrakHandlerType(bytes: Uint8Array, trak: Mp4Box): string | undefined {
+  const mdia = findBox(bytes, trak, 'mdia');
+  const hdlr = mdia && findBox(bytes, mdia, 'hdlr');
+  if (!hdlr || hdlr.start + hdlr.headerSize + 12 > hdlr.end) return undefined;
+  const offset = hdlr.start + hdlr.headerSize + 8;
+  return textDecoder.decode(bytes.subarray(offset, offset + 4));
+}
+
+function readTkhdTrackId(bytes: Uint8Array, trak: Mp4Box): number | undefined {
+  const tkhd = findBox(bytes, trak, 'tkhd');
+  if (!tkhd) return undefined;
+  const version = bytes[tkhd.start + tkhd.headerSize];
+  const idOffset = tkhd.start + tkhd.headerSize + (version === 1 ? 20 : 12);
+  return idOffset + 4 <= tkhd.end ? readU32(bytes, idOffset) : undefined;
+}
+
+function readChunkOffsets(bytes: Uint8Array, stbl: Mp4Box): { box: Mp4Box; is64: boolean; offsets: number[] } | undefined {
+  const stco = findBox(bytes, stbl, 'stco');
+  if (stco) {
+    const base = stco.start + stco.headerSize;
+    const count = base + 8 <= stco.end ? readU32(bytes, base + 4) : 0;
+    const offsets: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const pos = base + 8 + i * 4;
+      if (pos + 4 <= stco.end) offsets.push(readU32(bytes, pos));
+    }
+    return { box: stco, is64: false, offsets };
+  }
+  const co64 = findBox(bytes, stbl, 'co64');
+  if (co64) {
+    const base = co64.start + co64.headerSize;
+    const count = base + 8 <= co64.end ? readU32(bytes, base + 4) : 0;
+    const offsets: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const pos = base + 8 + i * 8;
+      if (pos + 8 <= co64.end) offsets.push(readU64(bytes, pos));
+    }
+    return { box: co64, is64: true, offsets };
+  }
+  return undefined;
+}
+
+function computeChunkSizes(bytes: Uint8Array, stbl: Mp4Box, chunkCount: number): number[] {
+  const stsc = findBox(bytes, stbl, 'stsc');
+  const stsz = findBox(bytes, stbl, 'stsz');
+  if (!stsc || !stsz) throw new Error('Audio track is missing sample table metadata.');
+
+  const stscBase = stsc.start + stsc.headerSize;
+  const entryCount = readU32(bytes, stscBase + 4);
+  const runs: { firstChunk: number; samplesPerChunk: number }[] = [];
+  for (let i = 0; i < entryCount; i++) {
+    const pos = stscBase + 8 + i * 12;
+    if (pos + 8 > stsc.end) break;
+    runs.push({ firstChunk: readU32(bytes, pos), samplesPerChunk: readU32(bytes, pos + 4) });
+  }
+  if (!runs.length) throw new Error('Audio track sample-to-chunk table is empty.');
+
+  const stszBase = stsz.start + stsz.headerSize;
+  const uniformSize = readU32(bytes, stszBase + 4);
+  const sampleCount = readU32(bytes, stszBase + 8);
+  const sampleSizes: number[] = [];
+  if (uniformSize === 0) {
+    for (let i = 0; i < sampleCount; i++) {
+      const pos = stszBase + 12 + i * 4;
+      if (pos + 4 > stsz.end) break;
+      sampleSizes.push(readU32(bytes, pos));
+    }
+  }
+
+  const chunkSizes: number[] = [];
+  let sampleIndex = 0;
+  let runIndex = 0;
+  for (let chunk = 1; chunk <= chunkCount; chunk++) {
+    while (runIndex + 1 < runs.length && runs[runIndex + 1].firstChunk <= chunk) runIndex++;
+    const perChunk = runs[runIndex].samplesPerChunk;
+    if (uniformSize > 0) {
+      chunkSizes.push(perChunk * uniformSize);
+    } else {
+      let total = 0;
+      for (let s = 0; s < perChunk && sampleIndex + s < sampleSizes.length; s++) {
+        total += sampleSizes[sampleIndex + s];
+      }
+      chunkSizes.push(total);
+    }
+    sampleIndex += perChunk;
+  }
+  return chunkSizes;
+}
+
+function makeM4aFtyp(): Uint8Array {
+  const payload = new Uint8Array(20);
+  payload.set(textEncoder.encode('M4A '), 0);
+  writeU32(payload, 4, 0);
+  payload.set(textEncoder.encode('M4A '), 8);
+  payload.set(textEncoder.encode('mp42'), 12);
+  payload.set(textEncoder.encode('isom'), 16);
+  return makeBox('ftyp', payload);
+}
+
+function extractMatchingFragments(bytes: Uint8Array, boxes: Mp4Box[], sourceTrackId: number, targetTrackId: number): Uint8Array[] {
+  const fragments: Uint8Array[] = [];
+  for (let i = 0; i < boxes.length; i++) {
+    const box = boxes[i];
+    if (box.type !== 'moof') continue;
+    const [moofBox] = parseBoxes(bytes, box.start, box.end);
+    if (!moofBox) continue;
+    const trafs = findBoxes(bytes, moofBox, 'traf');
+    const matches = trafs.some((traf) => {
+      const tfhd = findBox(bytes, traf, 'tfhd');
+      return tfhd && tfhd.start + tfhd.headerSize + 8 <= tfhd.end && readU32(bytes, tfhd.start + tfhd.headerSize + 4) === sourceTrackId;
+    });
+    if (!matches) continue;
+    const moof = bytes.slice(box.start, box.end);
+    const [clonedMoof] = parseBoxes(moof);
+    if (clonedMoof) {
+      for (const traf of findBoxes(moof, clonedMoof, 'traf')) {
+        const tfhd = findBox(moof, traf, 'tfhd');
+        if (tfhd && tfhd.start + tfhd.headerSize + 8 <= tfhd.end) {
+          writeU32(moof, tfhd.start + tfhd.headerSize + 4, targetTrackId);
+        }
+      }
+    }
+    const next = boxes[i + 1];
+    if (next?.type === 'mdat') {
+      fragments.push(moof, bytes.subarray(next.start, next.end));
+      i++;
+    } else {
+      fragments.push(moof);
+    }
+  }
+  return fragments;
+}
+
+export function extractAudioTrackMp4(mp4Bytes: Uint8Array): Uint8Array {
+  const boxes = parseBoxes(mp4Bytes);
+  const moov = boxes.find((b) => b.type === 'moov');
+  if (!moov) throw new Error('Invalid MP4 file: missing moov header.');
+
+  const audioTrak = findBoxes(mp4Bytes, moov, 'trak').find((trak) => readTrakHandlerType(mp4Bytes, trak) === 'soun');
+  if (!audioTrak) throw new Error('No audio track found in this video.');
+
+  const sourceTrackId = readTkhdTrackId(mp4Bytes, audioTrak);
+  const mvhdBox = findBox(mp4Bytes, moov, 'mvhd');
+  if (!mvhdBox) throw new Error('Invalid MP4 file: missing mvhd header.');
+
+  const mvhdOut = mp4Bytes.slice(mvhdBox.start, mvhdBox.end);
+  const { timescale } = readMvhdTimescaleAndDuration(mp4Bytes, mvhdBox);
+  rewriteMvhd(mvhdOut, Math.round(readMdhdSeconds(mp4Bytes, audioTrak) * timescale), 2);
+
+  const audioTrakOut = mp4Bytes.slice(audioTrak.start, audioTrak.end);
+  rewriteTkhdTrackId(audioTrakOut, 1);
+
+  const ftypOut = makeM4aFtyp();
+  const isFragmented = boxes.some((b) => b.type === 'moof');
+  if (isFragmented && !hasChunkOffsets(mp4Bytes, audioTrak)) {
+    const mvex = findBox(mp4Bytes, moov, 'mvex');
+    const audioTrex = mvex && findBoxes(mp4Bytes, mvex, 'trex').find((trex) => {
+      const idOffset = trex.start + trex.headerSize + 4;
+      return idOffset + 4 <= trex.end && readU32(mp4Bytes, idOffset) === sourceTrackId;
+    });
+    const children: Uint8Array[] = [mvhdOut, audioTrakOut];
+    if (audioTrex) {
+      const trexOut = mp4Bytes.slice(audioTrex.start, audioTrex.end);
+      rewriteTrexTrackId(trexOut, 1);
+      children.push(makeBox('mvex', trexOut));
+    }
+    const moovOut = makeBox('moov', concatBytes(children));
+    const fragments = extractMatchingFragments(mp4Bytes, boxes, sourceTrackId ?? 0, 1);
+    if (!fragments.length) throw new Error('No audio fragments found in this video.');
+    renumberFragments(fragments);
+    return concatBytes([ftypOut, moovOut, ...fragments]);
+  }
+
+  const [clonedTrak] = parseBoxes(audioTrakOut);
+  const stbl = clonedTrak && getStbl(audioTrakOut, clonedTrak);
+  const chunkInfo = stbl && readChunkOffsets(audioTrakOut, stbl);
+  if (!stbl || !chunkInfo || !chunkInfo.offsets.length) {
+    throw new Error('Audio track has no readable media chunks.');
+  }
+
+  const chunkSizes = computeChunkSizes(audioTrakOut, stbl, chunkInfo.offsets.length);
+  const audioChunks: Uint8Array[] = [];
+  const newRelativeOffsets: number[] = [];
+  let cursor = 0;
+  for (let i = 0; i < chunkInfo.offsets.length; i++) {
+    const offset = chunkInfo.offsets[i];
+    const size = chunkSizes[i];
+    if (offset + size > mp4Bytes.byteLength) throw new Error('Audio chunk exceeds MP4 bounds.');
+    newRelativeOffsets.push(cursor);
+    audioChunks.push(mp4Bytes.subarray(offset, offset + size));
+    cursor += size;
+  }
+
+  const moovOut = makeBox('moov', concatBytes([mvhdOut, audioTrakOut]));
+  const mdatDataOffset = ftypOut.byteLength + moovOut.byteLength + 8;
+  const { box: offsetBox, is64 } = chunkInfo;
+  const countOffset = offsetBox.start + offsetBox.headerSize + 4;
+  for (let i = 0; i < newRelativeOffsets.length; i++) {
+    const absolute = mdatDataOffset + newRelativeOffsets[i];
+    if (is64) {
+      writeU64(audioTrakOut, countOffset + 4 + i * 8, absolute);
+    } else {
+      if (absolute > 0xffffffff) throw new Error('Extracted M4A exceeds 4 GB stco limit.');
+      writeU32(audioTrakOut, countOffset + 4 + i * 4, absolute);
+    }
+  }
+
+  const finalMoov = makeBox('moov', concatBytes([mvhdOut, audioTrakOut]));
+  const finalMdat = makeBox('mdat', concatBytes(audioChunks));
+  return concatBytes([ftypOut, finalMoov, finalMdat]);
+}

@@ -18,6 +18,7 @@ type PickedMedia = {
   title: string;
   url?: string;
   audioUrl?: string;
+  extractAudio?: boolean;
   isThumbnail?: boolean;
   companionQuality?: 'best' | 'audio' | `${number}`;
   preview?: string;
@@ -33,6 +34,7 @@ type MuxRequest = Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD_MUX' }>;
 type DownloadRequest =
   | ZipRequest
   | MuxRequest
+  | Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD_AUDIO' }>
   | Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD' }>
   | ReturnType<typeof companionDownloadRequest>;
 
@@ -418,6 +420,15 @@ function mediaRow(item: PickedMedia, download: Download) {
     const save = button('Download');
     save.onclick = () => download(save, companionDownloadRequest(url, companionQuality));
     row.append(save);
+  } else if (url && item.extractAudio) {
+    const save = button('Download');
+    save.onclick = () => download(save, {
+      type: 'QUICK_DOWNLOAD_AUDIO',
+      videoUrl: url,
+      title: item.title,
+      referrer: location.href,
+    });
+    row.append(save);
   } else if (url && audioUrl) {
     const save = button('Download');
     save.onclick = () => download(save, {
@@ -646,9 +657,11 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
     if (item.url) {
       const key = item.companionQuality
         ? `companion:${item.kind}:${item.companionQuality}:${pickerMediaKey(item.kind, item.url)}`
-        : item.audioUrl
-          ? `mux:${pickerMediaKey(item.kind, item.url)}:${pickerMediaKey('audio', item.audioUrl)}`
-          : pickerMediaKey(item.kind, item.url);
+        : item.extractAudio
+          ? `extract-audio:${pickerMediaKey('video', item.url)}`
+          : item.audioUrl
+            ? `mux:${pickerMediaKey(item.kind, item.url)}:${pickerMediaKey('audio', item.audioUrl)}`
+            : pickerMediaKey(item.kind, item.url);
       if (seen.has(key)) return false;
       seen.add(key);
     }
@@ -691,6 +704,17 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
   for (const item of selection) {
     if (matched.length) {
       list.append(mediaRow(item, download));
+      if (item.kind === 'video' && item.url && /^https?:\/\//i.test(item.url)) {
+        list.append(mediaRow({
+          kind: 'audio',
+          title: item.title,
+          url: item.url,
+          extractAudio: true,
+          preview: item.preview,
+          duration: item.duration,
+          resolution: 'Video Audio (M4A)',
+        }, download));
+      }
       if (item.kind === 'image' && item.url) entries.push({ url: item.url, kind: item.kind, filename: zipFilename(item, item.url, entries.length + 1) });
       continue;
     }

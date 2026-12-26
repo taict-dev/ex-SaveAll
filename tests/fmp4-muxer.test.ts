@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isIsoBmff, makeBox, muxVideoAndAudioMp4, parseBoxes } from '../src/core/fmp4-muxer';
+import { extractAudioTrackMp4, isIsoBmff, makeBox, muxVideoAndAudioMp4, parseBoxes } from '../src/core/fmp4-muxer';
 
 function u32(value: number): Uint8Array {
   const b = new Uint8Array(4);
@@ -160,5 +160,52 @@ describe('fmp4-muxer', () => {
 
   it('throws on invalid non-MP4 input', () => {
     expect(() => muxVideoAndAudioMp4(new Uint8Array([1, 2]), new Uint8Array([3, 4]))).toThrow();
+  });
+
+  it('extracts only the audio track from a progressive MP4 with compact mdat and M4A ftyp', () => {
+    const makeHdlr = (handler: string) => {
+      const body = new Uint8Array(20);
+      body.set(new TextEncoder().encode(handler), 4);
+      return fullBox('hdlr', 0, 0, body);
+    };
+    const makeAudioStbl = (offset: number, sampleSizes: number[]) => {
+      const stsc = fullBox('stsc', 0, 0, join(u32(1), u32(1), u32(sampleSizes.length), u32(1)));
+      const stsz = fullBox('stsz', 0, 0, join(u32(0), u32(sampleSizes.length), ...sampleSizes.map(u32)));
+      const stco = fullBox('stco', 0, 0, join(u32(1), u32(offset)));
+      return makeBox('stbl', join(stsc, stsz, stco));
+    };
+    const videoData = new Uint8Array(50).fill(9);
+    const audioData = new Uint8Array([42, 43, 44, 45]);
+    const ftyp = makeFtyp();
+    const buildMoov = (audioOffset: number) => {
+      const vTrak = makeBox('trak', join(makeTkhd(1, 3000), makeBox('mdia', join(makeMdhd(1000, 3000), makeHdlr('vide'), makeBox('minf', makeBox('stbl', fullBox('stco', 0, 0, join(u32(1), u32(audioOffset - videoData.byteLength)))))))));
+      const aTrak = makeBox('trak', join(makeTkhd(2, 3000), makeBox('mdia', join(makeMdhd(48000, 144000), makeHdlr('soun'), makeBox('minf', makeAudioStbl(audioOffset, [2, 2]))))));
+      return makeBox('moov', join(makeMvhd(1000, 3000, 3), vTrak, aTrak));
+    };
+    const dummy = buildMoov(0);
+    const mdatStart = ftyp.byteLength + dummy.byteLength + 8;
+    const mp4 = join(ftyp, buildMoov(mdatStart + videoData.byteLength), makeBox('mdat', join(videoData, audioData)));
+
+    const m4a = extractAudioTrackMp4(mp4);
+    const boxes = parseBoxes(m4a);
+    expect(boxes.map((b) => b.type)).toEqual(['ftyp', 'moov', 'mdat']);
+    expect(new TextDecoder().decode(m4a.subarray(boxes[0].start + 8, boxes[0].start + 12))).toBe('M4A ');
+    const mdat = boxes[2];
+    expect(Array.from(m4a.subarray(mdat.start + mdat.headerSize, mdat.end))).toEqual([42, 43, 44, 45]);
+    const moov = boxes[1];
+    const moovChildren = parseBoxes(m4a, moov.start + moov.headerSize, moov.end);
+    const traks = moovChildren.filter((b) => b.type === 'trak');
+    expect(traks).toHaveLength(1);
+    const mdia = parseBoxes(m4a, traks[0].start + 8, traks[0].end).find((b) => b.type === 'mdia')!;
+    const minf = parseBoxes(m4a, mdia.start + 8, mdia.end).find((b) => b.type === 'minf')!;
+    const stbl = parseBoxes(m4a, minf.start + 8, minf.end).find((b) => b.type === 'stbl')!;
+    const stco = parseBoxes(m4a, stbl.start + 8, stbl.end).find((b) => b.type === 'stco')!;
+    const offset = readU32(m4a, stco.start + 8 + 8);
+    expect(Array.from(m4a.subarray(offset, offset + audioData.byteLength))).toEqual([42, 43, 44, 45]);
+  });
+
+  it('throws when extracting audio from a video-only MP4', () => {
+    const videoOnly = makeProgressiveMp4(1, 1000, 2000, new Uint8Array([1, 2, 3, 4]));
+    expect(() => extractAudioTrackMp4(videoOnly)).toThrow('No audio track found in this video.');
   });
 });
