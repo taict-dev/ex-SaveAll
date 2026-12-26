@@ -1,4 +1,4 @@
-export type MaxResRuleId = 'bilibili' | 'x' | 'pinterest' | 'reddit' | 'instagram' | 'facebook' | 'shopee' | 'lazada' | 'shopify' | 'wordpress' | 'github' | 'gravatar' | 'discord' | 'twitch' | 'google';
+export type MaxResRuleId = 'bilibili' | 'x' | 'pinterest' | 'reddit' | 'instagram' | 'facebook' | 'shopee' | 'lazada' | 'shopify' | 'wordpress' | 'wikimedia' | 'github' | 'gravatar' | 'discord' | 'twitch' | 'google';
 
 export function rewriteToMaxRes(rawUrl: string): { url: string; rewritten: boolean; rule?: MaxResRuleId } {
   const unchanged = { url: rawUrl, rewritten: false };
@@ -71,6 +71,9 @@ export function rewriteToMaxRes(rawUrl: string): { url: string; rewritten: boole
   } else if (hostname === 'static-cdn.jtvnw.net' && pathname.includes('/jtv_user_pictures/')) {
     url.pathname = pathname.replace(/-profile_image-\d+x\d+(?=\.[a-z0-9]+$)/i, '-profile_image-600x600');
     rule = 'twitch';
+  } else if (hostname === 'upload.wikimedia.org' && /^\/wikipedia\/[^/]+\/thumb\/.+\/\d+px-[^/]+$/.test(pathname)) {
+    url.pathname = pathname.replace(/\/thumb\//, '/').replace(/\/\d+px-[^/]+$/, '');
+    rule = 'wikimedia';
   } else if (/^lh\d\.googleusercontent\.com$/.test(hostname) && /=s\d+(?:-[a-z]+)?$/.test(pathname)) {
     url.pathname = pathname.replace(/=s\d+(?:-[a-z]+)?$/, '=s0');
     rule = 'google';

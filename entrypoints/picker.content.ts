@@ -4,6 +4,7 @@ import { requestReddit } from '../src/core/reddit-picker';
 import { isBilibiliHost, isDouyinHost, type PickMedia } from '../src/core/bilibili-douyin-extractor';
 import { getRegisteredAdapters } from '../src/adapters/registry';
 import { backgroundUrls, bestImage, httpUrl, isProgressiveMp4, nativeSources } from '../src/core/generic-media';
+import { resolveSearchImage } from '../src/core/search-image-extractor';
 import { companionDownloadRequest, pickFullPlayer } from '#full-adapters';
 import { isTikTokHost, type TikTokMedia } from '../src/core/tiktok-extractor';
 import { instagramTarget, requestInstagram } from '../src/core/ig-picker';
@@ -99,6 +100,12 @@ function* mediaOn(element: Element, minSize = 0): Generator<PickedMedia, void> {
     const rect = element.getBoundingClientRect();
     if (rect.width >= minSize && rect.height >= minSize) {
       const url = bestImage(element);
+      const upgraded = resolveSearchImage(element, location.href);
+      if (upgraded && upgraded.url !== url) {
+        const title = upgraded.title || (onX && tweetTitle(element)) || element.alt || 'image';
+        const resolution = upgraded.width && upgraded.height ? `${upgraded.width}×${upgraded.height}` : deriveVariantLabel(dimensions(element));
+        yield { kind: 'image', title, url: upgraded.url, preview: upgraded.preview ?? url, resolution };
+      }
       if (url) yield photo(url, (onX && tweetTitle(element)) || element.alt, deriveVariantLabel(dimensions(element)));
     }
   } else if (element instanceof HTMLVideoElement) {
