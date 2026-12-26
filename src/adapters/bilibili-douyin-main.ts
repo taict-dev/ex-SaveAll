@@ -27,7 +27,7 @@ export function cachePlayback(url: string, payload: unknown) {
   if (bilibili) {
     const query = new URL(url, location.href).searchParams;
     const cid = query.get('cid');
-    const bvid = query.get('bvid');
+    const bvid = query.get('bvid') ?? location.pathname.match(/\/video\/(BV\w+)/)?.[1];
     const media = extractBilibiliMedia(payload);
     if (cid) remember(cid, media);
     if (bvid) remember(bvid, media);
@@ -36,9 +36,21 @@ export function cachePlayback(url: string, payload: unknown) {
   }
 }
 
+function readInlinePlayinfo(): unknown {
+  for (const script of document.querySelectorAll('script')) {
+    const text = script.textContent;
+    if (!text || !text.includes('__playinfo__') || text.length > 5_000_000) continue;
+    const match = text.match(/window\.__playinfo__\s*=\s*(\{[\s\S]*\})\s*;?\s*$/);
+    if (!match) continue;
+    try { return JSON.parse(match[1]); } catch { /* continue scanning */ }
+  }
+  return undefined;
+}
+
 function bilibiliPick(target: Element) {
-  if (!(target instanceof HTMLVideoElement)) return [];
-  if (!target.closest('#bilibili-player, #bofqi, .bpx-player-container') && document.querySelectorAll('video').length !== 1) return [];
+  const inPlayer = target instanceof HTMLVideoElement
+    || Boolean(target.closest('#bilibili-player, #bofqi, .bpx-player-container, .player-wrap, bwp-video'));
+  if (!inPlayer && document.querySelectorAll('video, bwp-video').length !== 1) return [];
   const page = window as Window & {
     __playinfo__?: unknown;
     __INITIAL_STATE__?: { bvid?: string; cid?: number; videoData?: { bvid?: string; title?: string; pages?: { cid: number }[] } };
@@ -50,12 +62,11 @@ function bilibiliPick(target: Element) {
   const part = Number(new URLSearchParams(location.search).get('p') || 1);
   const cid = video?.pages?.[part - 1]?.cid ?? state?.cid;
   const title = video?.title || document.title;
-  if (id && initialId && id !== initialId) return recent.get(id) ?? [];
-  if (!cid && id && recent.has(id)) return recent.get(id) ?? [];
-  const cached = cid && recent.get(String(cid));
-  if (cached) return cached.map(item => ({ ...item, title }));
-  if (cid && state?.cid && cid !== state.cid) return [];
-  return extractBilibiliMedia(page.__playinfo__, title);
+  const cached = (cid ? recent.get(String(cid)) : undefined) || (id ? recent.get(id) : undefined);
+  if (cached?.length) return cached.map(item => ({ ...item, title }));
+  if (id && initialId && id !== initialId) return [];
+  const info = page.__playinfo__ ?? readInlinePlayinfo();
+  return extractBilibiliMedia(info, title);
 }
 
 function douyinPick(target: Element) {

@@ -35,6 +35,14 @@ describe('Bilibili Pick', () => {
     expect(extractBilibiliMedia({ result: { durl: [file] } })).toMatchObject([{ url: file.url }]);
   });
 
+  it('normalizes MIME parameters and falls back to FLAC audio tracks', () => {
+    const flacAudio = { mimeType: 'audio/mp4; codecs="fLaC"', bandwidth: 900000, baseUrl: 'https://a.bilivideo.com/flac.m4s' };
+    expect(extractBilibiliMedia({ data: { dash: { video, flac: { audio: flacAudio }, duration: 30 } } }, 'HQ')).toEqual([{
+      kind: 'video', title: 'HQ', width: 1920, height: 1080, duration: 30,
+      url: 'https://a.bilivideo.com/high.m4s?token=abc', audioUrl: flacAudio.baseUrl,
+    }]);
+  });
+
   it('removes Bilibili image resizing while retaining the query', () => {
     expect(rewriteToMaxRes('https://i0.hdslb.com/bfs/archive/a.jpg@640w_360h.webp?x=1').url)
       .toBe('https://i0.hdslb.com/bfs/archive/a.jpg?x=1');

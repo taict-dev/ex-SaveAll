@@ -56,7 +56,8 @@ function protectedTrack(item: Row) {
 function best(tracks: Row[], video: boolean) {
   return tracks.flatMap(track => {
     if (protectedTrack(track) || (track.play_addr || track.playAddr) && (track.has_audio === false || track.hasAudio === false)) return [];
-    const mime = track.mimeType ?? track.mime_type;
+    const rawMime = track.mimeType ?? track.mime_type;
+    const mime = typeof rawMime === 'string' ? rawMime.split(';', 1)[0].trim().toLowerCase() : undefined;
     if (mime && mime !== (video ? 'video/mp4' : 'audio/mp4')) return [];
     const addr = track.play_addr ?? track.playAddr;
     const url = link([addr, track.baseUrl, track.base_url, track.url, track.backupUrl, track.backup_url]);
@@ -74,7 +75,11 @@ export function extractBilibiliMedia(payload: unknown, title = 'Bilibili'): Pick
   const dash = row(data.dash);
   if ([root, data, dash].some(protectedTrack)) return [];
   const video = best(rows(dash.video), true);
-  const audio = best(rows(dash.audio), false);
+  const extraAudio = [
+    ...rows(row(dash.flac).audio ? [row(dash.flac).audio] : []),
+    ...rows(row(dash.dolby).audio),
+  ];
+  const audio = best([...rows(dash.audio), ...extraAudio], false);
   if (video && audio) {
     return [{ kind: 'video', title, url: video.url, audioUrl: audio.url, width: video.width, height: video.height, duration: positive(dash.duration) }];
   }
