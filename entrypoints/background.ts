@@ -384,32 +384,74 @@ export default defineBackground(() => {
     });
   }
 
+  let nextOffscreenRuleId = 500000;
+
+  async function withReferrerRules<T>(urls: string[], referrer: string | undefined, run: () => Promise<T>): Promise<T> {
+    let origin: string | undefined;
+    try {
+      if (referrer) {
+        const parsed = new URL(referrer);
+        if (parsed.protocol === "https:" || parsed.protocol === "http:") origin = parsed.origin;
+      }
+    } catch { /* ignore invalid referrer */ }
+    if (!referrer || !origin || !chrome.declarativeNetRequest?.updateSessionRules) return run();
+
+    const domains = [...new Set(urls.flatMap((raw) => {
+      try { return [new URL(raw).hostname]; } catch { return []; }
+    }))];
+    if (!domains.length) return run();
+
+    const ruleId = nextOffscreenRuleId++;
+    if (nextOffscreenRuleId > 599999) nextOffscreenRuleId = 500000;
+    const rule: chrome.declarativeNetRequest.Rule = {
+      id: ruleId,
+      priority: 10,
+      action: {
+        type: "modifyHeaders" as chrome.declarativeNetRequest.RuleActionType,
+        requestHeaders: [
+          { header: "referer", operation: "set" as chrome.declarativeNetRequest.HeaderOperation, value: origin + "/" },
+          { header: "origin", operation: "set" as chrome.declarativeNetRequest.HeaderOperation, value: origin },
+        ],
+      },
+      condition: {
+        requestDomains: domains,
+        resourceTypes: ["xmlhttprequest", "other", "media"] as chrome.declarativeNetRequest.ResourceType[],
+      },
+    };
+    await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [ruleId], addRules: [rule] });
+    try {
+      return await run();
+    } finally {
+      await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [ruleId] }).catch(() => {});
+    }
+  }
+
   async function quickDownloadMux(request: Extract<RuntimeRequest, { type: "QUICK_DOWNLOAD_MUX" }>) {
     const videoUrl = mediaSourceUrl(request.videoUrl, "video");
     const audioUrl = mediaSourceUrl(request.audioUrl, "audio");
     const title = request.title?.trim() || "video";
     const filename = sanitizeFilename(title.toLowerCase().endsWith(".mp4") ? title : title + ".mp4");
-    return downloadBlob({
+    return withReferrerRules([videoUrl, audioUrl], request.referrer, () => downloadBlob({
       target: "offscreen",
       type: "MUX_VIDEO_AUDIO",
       jobId: crypto.randomUUID(),
       videoUrl,
       audioUrl,
       filename,
-    }, filename);
+    }, filename));
   }
 
   async function quickDownloadAudio(request: Extract<RuntimeRequest, { type: "QUICK_DOWNLOAD_AUDIO" }>) {
     const videoUrl = mediaSourceUrl(request.videoUrl, "video");
     const title = (request.title?.trim() || "audio").replace(/\.[a-z0-9]{1,6}$/i, "");
     const filename = sanitizeFilename(title + "_audio.m4a");
-    return downloadBlob({
+    return withReferrerRules([videoUrl], request.referrer, () => downloadBlob({
       target: "offscreen",
       type: "EXTRACT_AUDIO",
       jobId: crypto.randomUUID(),
       videoUrl,
       filename,
-    }, filename);
+    }, filename));
   }
 
   async function quickDownloadZip(request: QuickDownloadZipRequest) {
