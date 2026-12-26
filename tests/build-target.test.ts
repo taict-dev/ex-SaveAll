@@ -19,6 +19,23 @@ const storePageHosts = [
   "*://*.x.com/*",
   "*://*.twitter.com/*",
   "*://*.pinterest.com/*",
+  "*://*.shopee.vn/*",
+  "*://*.shopee.sg/*",
+  "*://*.shopee.tw/*",
+  "*://*.shopee.co.th/*",
+  "*://*.shopee.co.id/*",
+  "*://*.shopee.com.my/*",
+  "*://*.shopee.ph/*",
+  "*://*.shopee.com.br/*",
+  "*://*.shopee.com.mx/*",
+  "*://*.shopee.com.co/*",
+  "*://*.shopee.cl/*",
+  "*://*.lazada.vn/*",
+  "*://*.lazada.sg/*",
+  "*://*.lazada.co.th/*",
+  "*://*.lazada.co.id/*",
+  "*://*.lazada.com.my/*",
+  "*://*.lazada.com.ph/*",
 ].sort();
 
 const storeHosts = [
@@ -27,6 +44,12 @@ const storeHosts = [
   "*://*.cdninstagram.com/*",
   "*://*.twimg.com/*",
   "*://*.pinimg.com/*",
+  "*://*.susercontent.com/*",
+  "*://*.shopeemobile.com/*",
+  "*://*.lazcdn.com/*",
+  "*://*.slatic.net/*",
+  "*://*.lazada.com/*",
+  "*://*.alicdn.com/*",
   "*://*.tiktokcdn.com/*",
   "*://*.tiktokcdn-us.com/*",
   "*://*.byteoversea.com/*",
@@ -51,11 +74,11 @@ describe("getOutputDirName", () => {
 });
 
 describe("store access", () => {
-  it("requests exactly the six page hosts and seven media CDNs", () => {
+  it("requests exactly the supported page and CDN hosts", () => {
     expect([...getStoreHostPermissions()].sort()).toStrictEqual(storeHosts);
   });
 
-  it("matches content scripts only to the six page hosts", () => {
+  it("matches content scripts only to the supported page hosts", () => {
     expect([...getStorePageMatches()].sort()).toStrictEqual(storePageHosts);
     expect([...getContentScriptMatches("store")].sort()).toStrictEqual(storePageHosts);
   });

@@ -1,4 +1,4 @@
-export type MaxResRuleId = 'x' | 'pinterest' | 'reddit' | 'instagram' | 'facebook' | 'shopee';
+export type MaxResRuleId = 'x' | 'pinterest' | 'reddit' | 'instagram' | 'facebook' | 'shopee' | 'lazada';
 
 export function rewriteToMaxRes(rawUrl: string): { url: string; rewritten: boolean; rule?: MaxResRuleId } {
   const unchanged = { url: rawUrl, rewritten: false };
@@ -39,8 +39,11 @@ export function rewriteToMaxRes(rawUrl: string): { url: string; rewritten: boole
     const instagramPath = /\/(?:t51\.|instagram\/)/i.test(pathname) || url.searchParams.has('ig_cache_key');
     rule = facebookHost && !instagramPath ? 'facebook' : 'instagram';
   } else if (pathname.startsWith('/file/') && (/^cf\.shopee\.(?:(?:co|com)\.)?[a-z]{2,3}$/.test(hostname) || /^down-[a-z0-9-]+\.img\.susercontent\.com$/.test(hostname))) {
-    url.pathname = pathname.replace(/@resize_[^/]+$/i, '').replace(/_tn$/i, '');
+    url.pathname = pathname.replace(/@resize_[^/]+$/i, '').replace(/_tn(?:\.webp)?$/i, '');
     rule = 'shopee';
+  } else if (/(^|\.)(lazcdn\.com|slatic\.net|lazada\.com|alicdn\.com)$/.test(hostname)) {
+    url.pathname = pathname.replace(/(\.(?:jpe?g|png|webp|avif))_(?:\d+x\d+|tn)(?:q\d+)?(?:\.(?:jpe?g|png|webp|avif))*(?:_\.webp)?$/i, '$1');
+    rule = 'lazada';
   } else {
     return unchanged;
   }
