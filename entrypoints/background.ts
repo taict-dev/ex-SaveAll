@@ -3,6 +3,7 @@ import { handleFullRuntimeMessage } from "#full-adapters";
 import { getRegisteredAdapters } from "../src/adapters/registry";
 import { getStoreHostPermissions } from "../src/config/build-target";
 import { DownloadManager } from "../src/core/download-manager";
+import { extractOgImage } from "../src/core/search-image-extractor";
 import { rewriteToMaxRes } from "../src/core/max-res-rewriter";
 import { classifyMediaKind, mergeCandidatesIntoState, parseContentLength, sanitizeFilename, stripByteRangeParams } from "../src/core/media-resolver";
 import type { DownloadJob, ImageConvertOptions, MediaItem, MediaKind, MediaVariant, OffscreenRequest, RawMediaCandidate, RuntimeRequest, TabMediaState, TabStateResponse, ZipJobEntry } from "../src/core/types";
@@ -189,6 +190,47 @@ export default defineBackground(() => {
 
   const blobsReady = recoverBlobDownloads().catch(reportBlobError);
 
+  async function probeOgImage(rawUrl: string) {
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      return { ok: false };
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return { ok: false };
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    try {
+      const response = await fetch(parsed.href, { signal: controller.signal, credentials: "omit" });
+      if (!response.ok) return { ok: false };
+      const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+      if (!contentType.includes("text/html") && !contentType.includes("application/xhtml")) return { ok: false };
+      const reader = response.body?.getReader();
+      let html = "";
+      if (reader) {
+        const decoder = new TextDecoder();
+        let total = 0;
+        while (total < 100_000) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          total += value.byteLength;
+          html += decoder.decode(value, { stream: true });
+          if (/<\/head>/i.test(html)) break;
+        }
+        await reader.cancel().catch(() => {});
+      } else {
+        html = (await response.text()).slice(0, 100_000);
+      }
+      const match = extractOgImage(html, response.url || parsed.href);
+      if (!match) return { ok: false };
+      return { ok: true, ...match, url: rewriteToMaxRes(match.url).url };
+    } catch {
+      return { ok: false };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function downloadBlob(request: BlobRequest, filename: string) {
     await blobsReady;
     await ensureOffscreenDocument();
@@ -371,7 +413,8 @@ export default defineBackground(() => {
     }
 
     const url = request.kind === "image" ? rewriteToMaxRes(sourceUrl).url : sourceUrl;
-    const fallback = request.kind === "image" ? ".jpg" : request.kind === "audio" ? ".mp3" : ".mp4";
+    const dataExt = url.match(/^data:image\/(jpeg|jpg|png|webp|gif|avif|bmp);base64,/i)?.[1]?.toLowerCase();
+    const fallback = dataExt ? "." + (dataExt === "jpeg" ? "jpg" : dataExt) : request.kind === "image" ? ".jpg" : request.kind === "audio" ? ".mp3" : ".mp4";
     const ext = new URL(url).pathname.match(/\.[a-z0-9]{1,10}$/i)?.[0] ?? fallback;
     const filename = sanitizeFilename(title.toLowerCase().endsWith(ext.toLowerCase()) ? title : title + ext);
     return manager.startDownload({
@@ -576,6 +619,8 @@ export default defineBackground(() => {
       }
       case "PROBE_MEDIA_SIZE":
         return respond(probeMediaSize(request.url));
+      case "PROBE_OG_IMAGE":
+        return respond(probeOgImage(request.pageUrl));
       case "CLEAR_TAB_MEDIA":
         return respond(tabsReady.then(() => {
           updateTab(request.tabId, emptyState(request.tabId, tabs.get(request.tabId)?.documentUrl));

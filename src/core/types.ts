@@ -103,6 +103,7 @@ export type RuntimeRequest =
   | { type: 'STOP_PICKER' }
   | { type: 'GET_TAB_STATE'; tabId: number }
   | { type: 'PROBE_MEDIA_SIZE'; url: string }
+  | { type: 'PROBE_OG_IMAGE'; pageUrl: string }
   | { type: 'CLEAR_TAB_MEDIA'; tabId: number }
   | { type: 'QUICK_DOWNLOAD'; url: string; kind: MediaKind; title?: string; referrer?: string }
   | { type: 'QUICK_DOWNLOAD_MUX'; videoUrl: string; audioUrl: string; title?: string; referrer?: string }

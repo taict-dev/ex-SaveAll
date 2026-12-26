@@ -4,7 +4,7 @@ import { requestReddit } from '../src/core/reddit-picker';
 import { isBilibiliHost, isDouyinHost, type PickMedia } from '../src/core/bilibili-douyin-extractor';
 import { getRegisteredAdapters } from '../src/adapters/registry';
 import { backgroundUrls, bestImage, httpUrl, isProgressiveMp4, nativeSources } from '../src/core/generic-media';
-import { resolveSearchImage } from '../src/core/search-image-extractor';
+import { findGoogleLandingPage, resolveSearchImage } from '../src/core/search-image-extractor';
 import { companionDownloadRequest, pickFullPlayer } from '#full-adapters';
 import { isTikTokHost, type TikTokMedia } from '../src/core/tiktok-extractor';
 import { instagramTarget, requestInstagram } from '../src/core/ig-picker';
@@ -717,6 +717,38 @@ function populateCard(list: HTMLElement, target: Element, download: Download, ta
   if (tiktok || playbackSite) {
     if (entries.some(entry => entry.kind === 'video')) for (const row of placeholders) row.remove();
     return entries;
+  }
+  if (__BUILD_TARGET__ === 'full' && /(?:^|\.)google\./i.test(location.hostname)) {
+    const imgEl = target instanceof HTMLImageElement ? target : target.querySelector('img');
+    if (imgEl && !resolveSearchImage(imgEl, location.href)) {
+      const lpage = findGoogleLandingPage(imgEl, location.href);
+      if (lpage) {
+        const pending = node('p', 'hint', 'Looking for full-res image…');
+        list.append(pending);
+        void chrome.runtime.sendMessage<RuntimeRequest, { ok: boolean; url?: string; title?: string; width?: number; height?: number } | undefined>({
+          type: 'PROBE_OG_IMAGE',
+          pageUrl: lpage,
+        }).then(result => {
+          if (!list.isConnected) return;
+          pending.remove();
+          if (!result?.ok || !result.url) return;
+          const key = pickerMediaKey('image', result.url);
+          if (seen.has(key)) return;
+          seen.add(key);
+          const resolution = result.width && result.height ? `${result.width}×${result.height}` : 'HD (source)';
+          const row = mediaRow({
+            kind: 'image',
+            title: result.title || imgEl.alt || 'image',
+            url: result.url,
+            preview: result.url,
+            resolution,
+          }, download);
+          list.prepend(row);
+        }).catch(() => {
+          if (list.isConnected) pending.remove();
+        });
+      }
+    }
   }
   if (placeholders.length) {
     if (isPinterestHost(location.href)) return entries;

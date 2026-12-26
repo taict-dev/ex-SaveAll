@@ -150,10 +150,10 @@ export function resolveSearchImage(element: Element, pageUrl = element.ownerDocu
   if (attrMatch) return attrMatch;
 
   const anchor = element.closest('a[href], a.iusc');
+  const host = (() => {
+    try { return new URL(pageUrl).hostname.toLowerCase(); } catch { return ''; }
+  })();
   if (anchor) {
-    const host = (() => {
-      try { return new URL(pageUrl).hostname.toLowerCase(); } catch { return ''; }
-    })();
     if (/(?:^|\.)google\./.test(host) || anchor.getAttribute('href')?.includes('/imgres?')) {
       const google = googleImageFromAnchor(anchor, pageUrl);
       if (google) return google;
@@ -178,13 +178,64 @@ export function resolveSearchImage(element: Element, pageUrl = element.ownerDocu
     if (direct) return direct;
   }
 
-  const host = (() => {
-    try { return new URL(pageUrl).hostname.toLowerCase(); } catch { return ''; }
-  })();
   if (/(?:^|\.)google\./.test(host)) {
     const scripted = googleScriptFallback(element, pageUrl);
     if (scripted) return scripted;
   }
 
   return undefined;
+}
+
+export function findGoogleLandingPage(element: Element, pageUrl = element.ownerDocument?.location?.href ?? ''): string | undefined {
+  const fromAttr = element.closest('[data-lpage]')?.getAttribute('data-lpage');
+  const candidate = fromAttr ?? element.closest('a[href]')?.getAttribute('href');
+  const safe = safeHttpUrl(candidate, pageUrl);
+  if (!safe) return undefined;
+  try {
+    const host = new URL(safe).hostname.toLowerCase();
+    if (/(?:^|\.)google\./.test(host) || /gstatic\.com$/i.test(host)) return undefined;
+  } catch {
+    return undefined;
+  }
+  return safe;
+}
+
+function decodeHtmlAttr(raw: string): string {
+  return raw
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&#x27;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>');
+}
+
+export function extractOgImage(html: string, baseUrl: string): SearchImageMatch | undefined {
+  const metaRe = /<meta\b[^>]*>/gi;
+  const attrVal = (tag: string, name: string) => {
+    const re = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>` + '`' + `]+))`, 'i');
+    const m = re.exec(tag);
+    return m ? decodeHtmlAttr(m[1] ?? m[2] ?? m[3] ?? '') : undefined;
+  };
+  let imageUrl: string | undefined;
+  let title: string | undefined;
+  let width: number | undefined;
+  let height: number | undefined;
+  let match: RegExpExecArray | null;
+  while ((match = metaRe.exec(html)) !== null) {
+    const tag = match[0];
+    const key = (attrVal(tag, 'property') ?? attrVal(tag, 'name') ?? '').toLowerCase();
+    const content = attrVal(tag, 'content');
+    if (!content) continue;
+    if (!imageUrl && (key === 'og:image:secure_url' || key === 'og:image' || key === 'twitter:image' || key === 'twitter:image:src')) {
+      imageUrl = safeHttpUrl(content, baseUrl);
+    } else if (!title && (key === 'og:title' || key === 'twitter:title')) {
+      title = content.trim() || undefined;
+    } else if (!width && key === 'og:image:width') {
+      width = positiveInt(content);
+    } else if (!height && key === 'og:image:height') {
+      height = positiveInt(content);
+    }
+  }
+  return imageUrl ? { url: imageUrl, title, width, height } : undefined;
 }

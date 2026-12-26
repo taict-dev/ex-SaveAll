@@ -1,7 +1,7 @@
 import { parseHTML } from 'linkedom';
 import { describe, expect, it } from 'vitest';
 import { rewriteToMaxRes } from '../src/core/max-res-rewriter';
-import { resolveSearchImage } from '../src/core/search-image-extractor';
+import { extractOgImage, findGoogleLandingPage, resolveSearchImage } from '../src/core/search-image-extractor';
 
 describe('search-image-extractor', () => {
   it('extracts original image URL and size from Google /imgres links', () => {
@@ -82,6 +82,28 @@ describe('search-image-extractor', () => {
       url: 'https://cdn-media.sforum.vn/storage/app/media/meme.jpg',
       height: 531,
       width: 720,
+    });
+  });
+
+  it('finds external Google data-lpage and extracts og:image metadata', () => {
+    const { document } = parseHTML(`
+      <div data-lpage="https://example.org/article"><img id="a" src="data:image/jpeg;base64,/9j/"></div>
+      <div data-lpage="https://www.google.com/search?q=x"><img id="b" src="data:image/jpeg;base64,/9j/"></div>
+    `);
+    expect(findGoogleLandingPage(document.querySelector('#a')!, 'https://www.google.com/search?q=meme')).toBe('https://example.org/article');
+    expect(findGoogleLandingPage(document.querySelector('#b')!, 'https://www.google.com/search?q=meme')).toBeUndefined();
+
+    const html = `<html><head>
+      <meta property="og:title" content="Meme Guide &amp; Tips">
+      <meta content="/images/cover.jpg?a=1&amp;b=2" property="og:image">
+      <meta property="og:image:width" content="1200">
+      <meta property="og:image:height" content="630">
+    </head></html>`;
+    expect(extractOgImage(html, 'https://example.org/article')).toEqual({
+      url: 'https://example.org/images/cover.jpg?a=1&b=2',
+      title: 'Meme Guide & Tips',
+      width: 1200,
+      height: 630,
     });
   });
 });
