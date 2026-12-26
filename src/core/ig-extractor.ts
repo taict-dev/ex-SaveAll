@@ -47,7 +47,7 @@ function caption(v: Node) {
   return text(object(v.caption).text) || text(v.caption) || text(object(edge?.node).text) || text(v.title);
 }
 
-function extract(v: Node, parent = v, index = 1, count = 1) {
+function extract(v: Node, parent = v, index = 1, count = 1, platform = 'Instagram') {
   const dimensions = { width: v.original_width, height: v.original_height, ...object(v.dimensions) };
   const images = [...list(object(v.image_versions2).candidates), ...list(v.display_resources),
     { url: v.display_url, ...dimensions }, { url: v.thumbnail_src }].map(variant);
@@ -66,7 +66,7 @@ function extract(v: Node, parent = v, index = 1, count = 1) {
   if (!chosen) return;
   const mediaId = id(v.pk) || id(v.media_id) || id(v.id) || id(v.story_id);
   const shortcode = text(parent.code || parent.shortcode);
-  const title = caption(parent) || caption(v) || 'Instagram ' + (shortcode || mediaId || 'media');
+  const title = caption(parent) || caption(v) || platform + ' ' + (shortcode || mediaId || 'media');
   return {
     mediaId, shortcode, parentId: id(parent.pk) || id(parent.id) || id(parent.media_id), index, count,
     sources: [...images, ...videos].filter(valid).map(t => t.url),
@@ -80,7 +80,7 @@ function extract(v: Node, parent = v, index = 1, count = 1) {
 
 export type InstagramMedia = NonNullable<ReturnType<typeof extract>>;
 
-export function instagramMedia(root: unknown): InstagramMedia[] {
+export function instagramMedia(root: unknown, platform = 'Instagram'): InstagramMedia[] {
   const media: InstagramMedia[] = [];
   function walk(value: unknown, depth: number) {
     if (depth > 60) return;
@@ -94,13 +94,13 @@ export function instagramMedia(root: unknown): InstagramMedia[] {
     if (!parts.length) for (const edge of list(object(v.edge_sidecar_to_children).edges)) parts.push(object(edge.node));
     if (parts.length) {
       parts.forEach((part, i) => {
-        const entry = extract(part, v, i + 1, parts.length);
+        const entry = extract(part, v, i + 1, parts.length, platform);
         if (entry) media.push(entry);
       });
       return;
     }
     if (v.image_versions2 || v.display_url || v.video_versions || v.video_url || v.video_dash_manifest || v.dash_info || v.display_resources) {
-      const entry = extract(v);
+      const entry = extract(v, v, 1, 1, platform);
       if (entry) media.push(entry);
     }
     for (const child of Object.values(v)) walk(child, depth + 1);
@@ -109,9 +109,9 @@ export function instagramMedia(root: unknown): InstagramMedia[] {
   return media;
 }
 
-export function instagramFromText(raw: string) {
+export function instagramFromText(raw: string, platform = 'Instagram') {
   if (!/image_versions2|display_url|video_versions|video_url|video_dash_manifest|display_resources/.test(raw)) return [];
-  const parse = (s: string) => instagramMedia(JSON.parse(s.replace(/^\s*for\s*\(;;\);/, '').replace(/("(?:pk|media_id|story_id|id)"\s*:\s*)(\d{16,})(?=\s*[,}])/g, '$1"$2"')));
+  const parse = (s: string) => instagramMedia(JSON.parse(s.replace(/^\s*for\s*\(;;\);/, '').replace(/("(?:pk|media_id|story_id|id)"\s*:\s*)(\d{16,})(?=\s*[,}])/g, '$1"$2"')), platform);
   try { return parse(raw); } catch {
     return raw.split('\n').flatMap(line => {
       try { return parse(line); } catch { return []; }

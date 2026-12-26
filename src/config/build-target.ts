@@ -21,6 +21,11 @@ export function getStorePageMatches(): string[] {
   return [
     '*://*.tiktok.com/*',
     '*://*.instagram.com/*',
+    '*://*.threads.net/*',
+    '*://*.threads.com/*',
+    '*://*.reddit.com/*',
+    '*://v.redd.it/*',
+    '*://i.redd.it/*',
     '*://*.facebook.com/*',
     '*://*.x.com/*',
     '*://*.twitter.com/*',
@@ -32,6 +37,7 @@ export function getStoreHostPermissions(): string[] {
   return [
     ...getStorePageMatches(),
     '*://*.fbcdn.net/*',
+    '*://preview.redd.it/*',
     '*://*.cdninstagram.com/*',
     '*://*.twimg.com/*',
     '*://*.pinimg.com/*',

@@ -15,6 +15,11 @@ import {
 const storePageHosts = [
   "*://*.tiktok.com/*",
   "*://*.instagram.com/*",
+  "*://*.threads.net/*",
+  "*://*.threads.com/*",
+  "*://*.reddit.com/*",
+  "*://v.redd.it/*",
+  "*://i.redd.it/*",
   "*://*.facebook.com/*",
   "*://*.x.com/*",
   "*://*.twitter.com/*",
@@ -24,6 +29,7 @@ const storePageHosts = [
 const storeHosts = [
   ...storePageHosts,
   "*://*.fbcdn.net/*",
+  "*://preview.redd.it/*",
   "*://*.cdninstagram.com/*",
   "*://*.twimg.com/*",
   "*://*.pinimg.com/*",
@@ -51,11 +57,11 @@ describe("getOutputDirName", () => {
 });
 
 describe("store access", () => {
-  it("requests exactly the six page hosts and seven media CDNs", () => {
+  it("requests exactly the approved page and media hosts", () => {
     expect([...getStoreHostPermissions()].sort()).toStrictEqual(storeHosts);
   });
 
-  it("matches content scripts only to the six page hosts", () => {
+  it("matches content scripts only to the approved page hosts", () => {
     expect([...getStorePageMatches()].sort()).toStrictEqual(storePageHosts);
     expect([...getContentScriptMatches("store")].sort()).toStrictEqual(storePageHosts);
   });

@@ -1,10 +1,17 @@
+import { isThreadsHost, threadsMedia } from './threads-extractor';
 import { dashMedia } from './fb-extractor';
 import { instagramFromText, instagramMedia, matchInstagram, type InstagramMedia, type InstagramPick } from './ig-extractor';
 
 const recent: InstagramMedia[] = [];
 
+function entriesFrom(data: unknown) {
+  if (typeof data === 'string' && data.length > 8_000_000) return [];
+  if (isThreadsHost(location.hostname)) return threadsMedia(data);
+  return typeof data === 'string' ? instagramFromText(data) : instagramMedia(data);
+}
+
 export function rememberInstagram(data: unknown) {
-  const entries = typeof data === 'string' ? data.length <= 8_000_000 ? instagramFromText(data) : [] : instagramMedia(data);
+  const entries = entriesFrom(data);
   if (!entries.length) return;
   recent.unshift(...entries.slice(0, 300));
   recent.length = Math.min(recent.length, 300);
@@ -42,7 +49,7 @@ function corePlayerMedia(props: Record<string, unknown>): InstagramMedia | undef
       sources: [dashVideo.url, hdSrc, sdSrc].filter(Boolean),
       kind: 'video', url: dashVideo.url, audioUrl: audio.url,
       width: dashVideo.width ?? 0, height: dashVideo.height ?? 0, preview: undefined,
-      title: 'Instagram Reel', duration: undefined,
+      title: isThreadsHost(location.hostname) ? 'Threads' : 'Instagram Reel', duration: undefined,
     };
   }
   const direct = hdSrc || sdSrc;
@@ -52,7 +59,7 @@ function corePlayerMedia(props: Record<string, unknown>): InstagramMedia | undef
     sources: [hdSrc, sdSrc].filter(Boolean),
     kind: 'video', url: direct, audioUrl: undefined,
     width: 0, height: 0, preview: undefined,
-    title: 'Instagram Reel', duration: undefined,
+    title: isThreadsHost(location.hostname) ? 'Threads' : 'Instagram Reel', duration: undefined,
   };
 }
 
@@ -65,7 +72,7 @@ function localMedia(element: Element, hint: InstagramPick) {
     for (const field of ['media', 'item', 'post', 'reelMedia', 'story', 'mediaData']) {
       const value = props[field];
       if (!value || typeof value !== 'object' || !('image_versions2' in value || 'video_versions' in value || 'carousel_media' in value || 'display_url' in value)) continue;
-      const entries = instagramMedia(value);
+      const entries = entriesFrom(value);
       const entry = matchInstagram(entries, hint);
       if (entry) return entry;
       if (!hint.storyId && !hint.shortcode && !hint.mediaId && entries.length === 1 && entries[0].count === 1 && hint.kind === 'video' && entries[0].kind === 'video') return entries[0];
@@ -90,7 +97,7 @@ export function resolveInstagram(event: MessageEvent) {
   if (!known && !local) {
     for (const script of document.querySelectorAll('script[type="application/json"]')) {
       const raw = script.textContent;
-      if (raw && raw.length < 8_000_000) candidates.push(...instagramFromText(raw));
+      if (raw && raw.length < 8_000_000) candidates.push(...entriesFrom(raw));
     }
   }
   const media = matchInstagram(candidates, hint) ?? local;
