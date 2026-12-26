@@ -1,4 +1,4 @@
-export type MaxResRuleId = 'bilibili' | 'x' | 'pinterest' | 'reddit' | 'instagram' | 'facebook' | 'shopee' | 'lazada' | 'shopify' | 'wordpress';
+export type MaxResRuleId = 'bilibili' | 'x' | 'pinterest' | 'reddit' | 'instagram' | 'facebook' | 'shopee' | 'lazada' | 'shopify' | 'wordpress' | 'github' | 'gravatar' | 'discord' | 'twitch' | 'google';
 
 export function rewriteToMaxRes(rawUrl: string): { url: string; rewritten: boolean; rule?: MaxResRuleId } {
   const unchanged = { url: rawUrl, rewritten: false };
@@ -13,7 +13,12 @@ export function rewriteToMaxRes(rawUrl: string): { url: string; rewritten: boole
   if ((protocol !== 'https:' && protocol !== 'http:') || pathname.endsWith('/')) return unchanged;
 
   let rule: MaxResRuleId;
-  if (hostname === 'pbs.twimg.com' && /^\/media\/[^/]+$/.test(pathname)) {
+  if (hostname === 'pbs.twimg.com' && /^\/profile_images\//.test(pathname)) {
+    const next = pathname.replace(/_(?:normal|bigger|mini|\d+x\d+)(?=\.[a-z0-9]+$)/i, '');
+    if (next === pathname) return unchanged;
+    url.pathname = next;
+    rule = 'x';
+  } else if (hostname === 'pbs.twimg.com' && /^\/media\/[^/]+$/.test(pathname)) {
     const suffix = /(?:[:+]|%3a|%2b)(orig|thumb|tiny|small|medium|large|\d+x\d+)$/i.exec(pathname);
     const name = url.searchParams.get('name');
     if (suffix?.[1].toLowerCase() === 'orig' && (name === null || name === 'orig')) return unchanged;
@@ -54,6 +59,21 @@ export function rewriteToMaxRes(rawUrl: string): { url: string; rewritten: boole
   } else if (/^i[0-2]\.wp\.com$/.test(hostname) && /^\/(?:[^/]+)\/.+/.test(pathname) && Array.from(url.searchParams.keys()).every(key => ['w', 'h', 'resize', 'fit', 'crop', 'ssl', 'quality', 'strip'].includes(key))) {
     for (const key of ['w', 'h', 'resize', 'fit', 'crop']) url.searchParams.delete(key);
     rule = 'wordpress';
+  } else if (hostname === 'avatars.githubusercontent.com' && url.searchParams.has('s')) {
+    url.searchParams.delete('s');
+    rule = 'github';
+  } else if (/(^|\.)gravatar\.com$/.test(hostname) && pathname.startsWith('/avatar/')) {
+    url.searchParams.set('s', '1024');
+    rule = 'gravatar';
+  } else if (hostname === 'cdn.discordapp.com' && /^\/avatars\/\d+\/[^/]+$/.test(pathname)) {
+    url.searchParams.set('size', '4096');
+    rule = 'discord';
+  } else if (hostname === 'static-cdn.jtvnw.net' && pathname.includes('/jtv_user_pictures/')) {
+    url.pathname = pathname.replace(/-profile_image-\d+x\d+(?=\.[a-z0-9]+$)/i, '-profile_image-600x600');
+    rule = 'twitch';
+  } else if (/^lh\d\.googleusercontent\.com$/.test(hostname) && /=s\d+(?:-[a-z]+)?$/.test(pathname)) {
+    url.pathname = pathname.replace(/=s\d+(?:-[a-z]+)?$/, '=s0');
+    rule = 'google';
   } else {
     return unchanged;
   }

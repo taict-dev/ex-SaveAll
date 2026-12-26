@@ -3,6 +3,67 @@ import { dashMedia } from './fb-extractor';
 import { instagramFromText, instagramMedia, matchInstagram, type InstagramMedia, type InstagramPick } from './ig-extractor';
 
 const recent: InstagramMedia[] = [];
+const hdAvatars = new Map<string, string>();
+const avatarFileRe = /\/(\d+_\d+_\d+_[a-z])\./i;
+
+function avatarKey(url: string): string | undefined {
+  return avatarFileRe.exec(url)?.[1];
+}
+
+function cacheHdAvatar(url: unknown, username?: unknown, fallbackUrl?: unknown) {
+  if (typeof url !== 'string' || !/^https:\/\/([\w-]+\.)*(cdninstagram\.com|fbcdn\.net)\//i.test(url)) return;
+  if (hdAvatars.size > 400) hdAvatars.delete(hdAvatars.keys().next().value!);
+  if (typeof username === 'string' && username.trim()) hdAvatars.set(`u:${username.trim().toLowerCase()}`, url);
+  for (const candidate of [url, fallbackUrl]) {
+    const key = typeof candidate === 'string' ? avatarKey(candidate) : undefined;
+    if (key) hdAvatars.set(`f:${key}`, url);
+  }
+}
+
+function collectHdAvatars(data: unknown, depth = 0) {
+  if (depth > 14 || !data || typeof data !== 'object') return;
+  if (Array.isArray(data)) {
+    for (const item of data) collectHdAvatars(item, depth + 1);
+    return;
+  }
+  const obj = data as Record<string, unknown>;
+  const username = obj.username;
+  const pic = obj.profile_pic_url;
+  const hdInfo = obj.hd_profile_pic_url_info as { url?: unknown } | undefined;
+  const hdVersions = Array.isArray(obj.hd_profile_pic_versions)
+    ? [...(obj.hd_profile_pic_versions as { url?: unknown; width?: number; height?: number }[])]
+      .sort((a, b) => ((b.width ?? 0) * (b.height ?? 0)) - ((a.width ?? 0) * (a.height ?? 0)))
+    : [];
+  const bestHd = obj.profile_pic_url_hd ?? hdInfo?.url ?? hdVersions[0]?.url;
+  if (typeof bestHd === 'string') cacheHdAvatar(bestHd, username, pic);
+  for (const value of Object.values(obj)) collectHdAvatars(value, depth + 1);
+}
+
+function indexHdAvatars(data: unknown) {
+  if (typeof data === 'string') {
+    if (data.length > 8_000_000 || !/profile_pic_url_hd|hd_profile_pic/i.test(data)) return;
+    try { collectHdAvatars(JSON.parse(data)); } catch { /* ignore */ }
+    return;
+  }
+  collectHdAvatars(data);
+}
+
+function resolveHdAvatar(element: Element, source?: string): InstagramMedia | undefined {
+  if (!source || !/t51\.(?:2885|82787)-19|s(?:150|320)x(?:150|320)/i.test(source)) return;
+  const fileKey = avatarKey(source);
+  const profileLink = element.closest('a[href^="/@"], a[href^="/"]') as HTMLAnchorElement | null;
+  const rowLink = profileLink ?? element.closest('article, [role="article"], [data-pressable-container]')?.querySelector('a[href^="/@"]');
+  const handle = rowLink?.getAttribute('href')?.match(/^\/@?([\w.]+)\/?$/)?.[1]?.toLowerCase();
+  const hdUrl = (fileKey && hdAvatars.get(`f:${fileKey}`)) || (handle && hdAvatars.get(`u:${handle}`));
+  if (!hdUrl || hdUrl === source) return;
+  return {
+    mediaId: undefined, shortcode: '', parentId: undefined, index: 1, count: 1,
+    sources: [hdUrl, source],
+    kind: 'image', url: hdUrl, audioUrl: undefined, preview: hdUrl,
+    width: 0, height: 0, duration: undefined,
+    title: handle ? `${handle} avatar` : 'Avatar HD',
+  };
+}
 
 function entriesFrom(data: unknown) {
   if (typeof data === 'string' && data.length > 8_000_000) return [];
@@ -11,6 +72,7 @@ function entriesFrom(data: unknown) {
 }
 
 export function rememberInstagram(data: unknown) {
+  indexHdAvatars(data);
   const entries = entriesFrom(data);
   if (!entries.length) return;
   recent.unshift(...entries.slice(0, 300));
@@ -97,9 +159,13 @@ export function resolveInstagram(event: MessageEvent) {
   if (!known && !local) {
     for (const script of document.querySelectorAll('script[type="application/json"]')) {
       const raw = script.textContent;
-      if (raw && raw.length < 8_000_000) candidates.push(...entriesFrom(raw));
+      if (raw && raw.length < 8_000_000) {
+        indexHdAvatars(raw);
+        candidates.push(...entriesFrom(raw));
+      }
     }
   }
-  const media = matchInstagram(candidates, hint) ?? local;
+  const avatar = hint.kind === 'image' ? resolveHdAvatar(element, hint.source) : undefined;
+  const media = avatar ?? matchInstagram(candidates, hint) ?? local;
   window.postMessage({ type: 'SAVEALL_IG_RESULT', token, media }, location.origin);
 }

@@ -36,13 +36,37 @@ export function cachePlayback(url: string, payload: unknown) {
   }
 }
 
+function extractJsonObject(text: string, marker: string): unknown {
+  const start = text.indexOf(marker);
+  if (start === -1) return undefined;
+  const braceStart = text.indexOf('{', start + marker.length);
+  if (braceStart === -1) return undefined;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = braceStart; i < text.length; i++) {
+    const ch = text[i];
+    if (escaped) { escaped = false; continue; }
+    if (inString) {
+      if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}' && --depth === 0) {
+      try { return JSON.parse(text.slice(braceStart, i + 1)); } catch { return undefined; }
+    }
+  }
+  return undefined;
+}
+
 function readInlinePlayinfo(): unknown {
   for (const script of document.querySelectorAll('script')) {
     const text = script.textContent;
     if (!text || !text.includes('__playinfo__') || text.length > 5_000_000) continue;
-    const match = text.match(/window\.__playinfo__\s*=\s*(\{[\s\S]*\})\s*;?\s*$/);
-    if (!match) continue;
-    try { return JSON.parse(match[1]); } catch { /* continue scanning */ }
+    const parsed = extractJsonObject(text, 'window.__playinfo__');
+    if (parsed) return parsed;
   }
   return undefined;
 }
@@ -50,7 +74,8 @@ function readInlinePlayinfo(): unknown {
 function bilibiliPick(target: Element) {
   const inPlayer = target instanceof HTMLVideoElement
     || Boolean(target.closest('#bilibili-player, #bofqi, .bpx-player-container, .player-wrap, bwp-video'));
-  if (!inPlayer && document.querySelectorAll('video, bwp-video').length !== 1) return [];
+  const singlePlayer = document.querySelectorAll('video, bwp-video').length === 1;
+  if (!inPlayer && !singlePlayer) return [];
   const page = window as Window & {
     __playinfo__?: unknown;
     __INITIAL_STATE__?: { bvid?: string; cid?: number; videoData?: { bvid?: string; title?: string; pages?: { cid: number }[] } };
@@ -62,7 +87,9 @@ function bilibiliPick(target: Element) {
   const part = Number(new URLSearchParams(location.search).get('p') || 1);
   const cid = video?.pages?.[part - 1]?.cid ?? state?.cid;
   const title = video?.title || document.title;
-  const cached = (cid ? recent.get(String(cid)) : undefined) || (id ? recent.get(id) : undefined);
+  const cached = (cid ? recent.get(String(cid)) : undefined)
+    || (id ? recent.get(id) : undefined)
+    || (singlePlayer && recent.size ? [...recent.values()].at(-1) : undefined);
   if (cached?.length) return cached.map(item => ({ ...item, title }));
   if (id && initialId && id !== initialId) return [];
   const info = page.__playinfo__ ?? readInlinePlayinfo();

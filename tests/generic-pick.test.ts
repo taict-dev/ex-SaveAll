@@ -70,4 +70,19 @@ describe('native media', () => {
     expect(isProgressiveMp4('blob:' + base + 'movie.mp4', '')).toBe(false);
     expect(isProgressiveMp4(base + 'movie.webm', '')).toBe(false);
   });
+
+  it('upgrades avatars across common platforms to highest resolution', () => {
+    expect(rewriteToMaxRes('https://pbs.twimg.com/profile_images/123/abc_normal.jpg').url)
+      .toBe('https://pbs.twimg.com/profile_images/123/abc.jpg');
+    expect(rewriteToMaxRes('https://avatars.githubusercontent.com/u/12345?s=64&v=4').url)
+      .toBe('https://avatars.githubusercontent.com/u/12345?v=4');
+    expect(rewriteToMaxRes('https://www.gravatar.com/avatar/abc123?s=80&d=mp').url)
+      .toBe('https://www.gravatar.com/avatar/abc123?s=1024&d=mp');
+    expect(rewriteToMaxRes('https://cdn.discordapp.com/avatars/123/hash.png?size=64').url)
+      .toBe('https://cdn.discordapp.com/avatars/123/hash.png?size=4096');
+    expect(rewriteToMaxRes('https://static-cdn.jtvnw.net/jtv_user_pictures/abc-profile_image-70x70.png').url)
+      .toBe('https://static-cdn.jtvnw.net/jtv_user_pictures/abc-profile_image-600x600.png');
+    expect(rewriteToMaxRes('https://lh3.googleusercontent.com/a/token=s96-c').url)
+      .toBe('https://lh3.googleusercontent.com/a/token=s0');
+  });
 });
