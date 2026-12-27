@@ -5,6 +5,7 @@ import { distinctFiles, postDate } from '../src/core/post-batch';
 import { getStorePageMatches } from '../src/config/build-target';
 
 it.each([
+  ['rednote.com/explore/123', 'xiaohongshu'],
   ['xiaohongshu.com/explore/123', 'xiaohongshu'],
   ['kuaishou.com/short-video/123', 'kuaishou'],
   ['lemon8-app.com/@a/123', 'lemon8'],

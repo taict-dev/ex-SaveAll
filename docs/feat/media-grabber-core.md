@@ -64,7 +64,7 @@ Generic nhận diện media từ DOM và lưu lượng mạng, còn adapter từ
 
 | Mốc | Nền tảng |
 | --- | --- |
-| 0.2.0 | Xiaohongshu, Kuaishou, Lemon8, Bluesky, Tumblr |
+| 0.2.0 | Xiaohongshu (Rednote), Kuaishou, Lemon8, Bluesky, Tumblr |
 | 0.3.0 | Vimeo, Dailymotion, Weibo, Flickr |
 | 0.4.0 | Behance, Dribbble, Mastodon (mastodon.social và mastodon.online) |
 

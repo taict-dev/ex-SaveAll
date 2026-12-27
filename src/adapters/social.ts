@@ -1,5 +1,6 @@
 export const socialSites = [
   // 0.2
+  ['xiaohongshu', 'Xiaohongshu', 'rednote.com', '.note-container, .note-item', /\/(?:explore|discovery\/item)\/([^/]+)/],
   ['xiaohongshu', 'Xiaohongshu', 'xiaohongshu.com', '.note-container, .note-item', /\/(?:explore|discovery\/item)\/([^/]+)/],
   ['kuaishou', 'Kuaishou', 'kuaishou.com', '.photo-detail, .video-card', /\/short-video\/([^/]+)/],
   ['lemon8', 'Lemon8', 'lemon8-app.com', '.article-container', /\/@([^/]+)\/(\d+)/],

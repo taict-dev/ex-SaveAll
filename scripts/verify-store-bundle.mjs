@@ -3,6 +3,7 @@ import { join, posix } from 'node:path';
 
 const directory = process.argv[2] ?? '.output/store-mv3';
 const ALLOWED_STORE_PAGE_HOSTS = new Set([
+  '*://*.rednote.com/*',
   '*://*.xiaohongshu.com/*',
   '*://*.kuaishou.com/*',
   '*://*.lemon8-app.com/*',

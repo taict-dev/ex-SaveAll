@@ -22,7 +22,7 @@ const dict = {
     f3_title: 'Local Video + Audio muxing',
     f3_desc: 'Merges separate video and audio streams into a playable MP4 right inside your browser. Zero relay servers.',
     plat_label: 'Supported sites',
-    sites_note: 'Versions 0.2–0.4 are experimental and cover direct media already shown in a post. Only save content you have permission to download.',
+    sites_note: 'Roadmap sites are experimental. Pick works with direct media on the page. Video playback alone does not guarantee a download. Some sites require sign-in. Only save content you have permission to download.',
     search_sites: 'Find a site',
     edition: 'Edition',
     all_sites: 'All',
@@ -80,7 +80,7 @@ document.querySelectorAll('.copy-btn').forEach((btn) => {
 
 const siteGroups = [
   ['', ['Facebook', 'Instagram', 'Threads', 'TikTok', 'X (Twitter)', 'Pinterest', 'Reddit', 'Douyin', 'Bilibili', 'Shopee', 'Lazada', 'YouTube']],
-  ['0.2', ['Xiaohongshu (RED)', 'Kuaishou', 'Lemon8', 'Bluesky', 'Tumblr']],
+  ['0.2', ['Xiaohongshu (Rednote)', 'Kuaishou', 'Lemon8', 'Bluesky', 'Tumblr']],
   ['0.3', ['Vimeo', 'Dailymotion', 'Weibo', 'Flickr']],
   ['0.4', ['Behance', 'Dribbble', 'Mastodon (mastodon.social, mastodon.online)']],
 ];

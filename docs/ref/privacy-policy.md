@@ -41,7 +41,7 @@ You can delete saved files and clear your browser’s download history separatel
 ### Store permissions and site access
 
 The Store build requests the minimum permissions needed to detect, display and download media.
-The Store build runs on TikTok, Bilibili, Douyin, Instagram, Threads, Reddit, Facebook, X, Pinterest, Shopee, Lazada, Xiaohongshu, Kuaishou, Lemon8, Bluesky, Tumblr, Vimeo, Dailymotion, Weibo, Flickr, Behance, Dribbble and two Mastodon servers (mastodon.social and mastodon.online). Host permissions also cover media delivery domains. The generated manifest lists each origin.
+The Store build runs on TikTok, Bilibili, Douyin, Instagram, Threads, Reddit, Facebook, X, Pinterest, Shopee, Lazada, Xiaohongshu (Rednote), Kuaishou, Lemon8, Bluesky, Tumblr, Vimeo, Dailymotion, Weibo, Flickr, Behance, Dribbble and two Mastodon servers (mastodon.social and mastodon.online). Host permissions also cover media delivery domains. The generated manifest lists each origin.
 
 - `activeTab` gives SaveAll temporary access to the current tab when you invoke the extension.
 - `webRequest` detects media requests on supported sites as pages load.

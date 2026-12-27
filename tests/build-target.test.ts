@@ -13,6 +13,7 @@ import {
 } from "../src/config/build-target";
 
 const storePageHosts = [
+  "*://*.rednote.com/*",
   "*://*.xiaohongshu.com/*",
   "*://*.kuaishou.com/*",
   "*://*.lemon8-app.com/*",

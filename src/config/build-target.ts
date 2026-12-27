@@ -19,6 +19,7 @@ export function getOutputDirName(target: BuildTarget): string {
 
 export function getStorePageMatches(): string[] {
   return [
+    '*://*.rednote.com/*',
     '*://*.xiaohongshu.com/*',
     '*://*.kuaishou.com/*',
     '*://*.lemon8-app.com/*',
