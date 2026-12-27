@@ -5,13 +5,15 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -30,12 +32,9 @@ jobs:
           name: downloadall-store-cws
           path: dist/downloadall-store-*.zip
           if-no-files-found: error
-      - name: Publish full ZIP to GitHub Releases
+      - name: Publish Full and companion to GitHub Releases
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ -z "$GH_TOKEN" ]]; then
-            echo "::error::RELEASES_REPO_TOKEN is not configured. Set this secret to publish to taict-dev/downloadall-releases."
-            exit 1
-          fi
-          gh release create "${GITHUB_REF_NAME}" dist/downloadall-full-*.zip --repo taict-dev/downloadall-releases --title "DownloadAll ${GITHUB_REF_NAME}" --generate-notes
+          git archive --format=zip -o dist/saveall-companion.zip HEAD companion/
+          gh release create "$GITHUB_REF_NAME" dist/downloadall-full-*.zip dist/saveall-companion.zip --repo "$GITHUB_REPOSITORY" --verify-tag --title "SaveAll $GITHUB_REF_NAME" --generate-notes

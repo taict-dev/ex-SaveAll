@@ -40,7 +40,7 @@
           <h1 data-i18n="hero_title">Chọn đúng media, tải ở độ phân giải tối đa.</h1>
           <p class="hero-sub" data-i18n="hero_sub">Nhấn <strong>Ctrl × 2</strong> hoặc bấm icon extension, trỏ vào ảnh/video cần lấy — SaveAll tự tách luồng nét nhất và ghép Video + Audio ngay trên máy của bạn.</p>
           <div class="cta-row">
-            <a class="btn btn-primary" href="https://github.com/taict-dev/downloadall-releases/releases/latest" target="_blank" rel="noreferrer noopener" data-i18n="cta_full">Tải bản Full (GitHub)</a>
+            <a class="btn btn-primary" href="https://github.com/taict-dev/ex-SaveAll/releases/latest" target="_blank" rel="noreferrer noopener" data-i18n="cta_full">Tải bản Full (GitHub)</a>
             <a class="btn btn-secondary" href="#compare" data-i18n="cta_store">Xem bản Store</a>
           </div>
           <p class="hero-meta" data-i18n="hero_meta">Hỗ trợ Chrome, Edge, Brave, Chromium · Không quảng cáo · Không theo dõi</p>
@@ -148,8 +148,28 @@
 
     <section id="companion" class="section">
       <div class="container">
-        <h2 data-i18n="setup_heading">Cài companion 1 chạm cho YouTube 4K / 8K</h2>
+        <h2 data-i18n="setup_heading">Cài companion cho YouTube 4K / 8K</h2>
         <p class="section-lead" data-i18n="setup_lead">Facebook, Instagram, TikTok, X, Pinterest và YouTube 360p / Thumbnail tải thẳng không cần bước này. Chỉ chạy 1 lần nếu bạn muốn tải YouTube từ 480p đến 8K miễn phí ngay trên máy.</p>
+        <p class="section-lead" data-i18n="install_full">Giải nén ZIP Full và chọn thư mục chứa manifest.json trong chrome://extensions/ → Chế độ dành cho nhà phát triển → Tải tiện ích đã giải nén. Để tải video độ phân giải cao, tải <a href="https://github.com/taict-dev/ex-SaveAll/releases/latest/download/saveall-companion.zip">saveall-companion.zip</a> và giải nén vào nơi bạn sẽ giữ lâu dài.</p>
+        <div class="code-grid">
+          <div class="code-card">
+            <div class="code-head">
+              <strong>macOS · Homebrew</strong>
+              <button class="copy-btn" type="button" data-copy="brew" data-i18n="copy">Sao chép</button>
+            </div>
+            <pre><code id="brew">brew install node yt-dlp ffmpeg</code></pre>
+          </div>
+          <div class="code-card">
+            <div class="code-head">
+              <strong>Windows · winget (PowerShell)</strong>
+              <button class="copy-btn" type="button" data-copy="winget" data-i18n="copy">Sao chép</button>
+            </div>
+            <pre><code id="winget">winget install -e --id OpenJS.NodeJS.LTS
+winget install -e --id yt-dlp.yt-dlp
+winget install -e --id Gyan.FFmpeg</code></pre>
+          </div>
+        </div>
+        <p class="section-lead" data-i18n="run_host">Mở terminal mới trong thư mục chứa thư mục con companion và chạy lệnh bên dưới. Trên Linux, cài Node.js 18+, yt-dlp và FFmpeg bằng trình quản lý gói của hệ thống trước.</p>
         <div class="code-grid">
           <div class="code-card">
             <div class="code-head">
@@ -157,17 +177,17 @@
               <button class="copy-btn" type="button" data-copy="cmd-unix" data-i18n="copy">Sao chép</button>
             </div>
             <pre><code id="cmd-unix">chmod +x companion/install-native-host.sh
-./companion/install-native-host.sh &lt;EXTENSION_ID&gt;</code></pre>
+./companion/install-native-host.sh</code></pre>
           </div>
           <div class="code-card">
             <div class="code-head">
               <strong>Windows (PowerShell)</strong>
               <button class="copy-btn" type="button" data-copy="cmd-win" data-i18n="copy">Sao chép</button>
             </div>
-            <pre><code id="cmd-win">powershell -ExecutionPolicy Bypass -File .\companion\install-native-host.ps1 -ExtensionId &lt;EXTENSION_ID&gt;</code></pre>
+            <pre><code id="cmd-win">powershell -ExecutionPolicy Bypass -File .\companion\install-native-host.ps1</code></pre>
           </div>
         </div>
-        <p class="setup-note" data-i18n="setup_note">Script tự kiểm tra/cài <code>yt-dlp</code> (cần Node.js 18+ và nên có <code>ffmpeg</code>). Lấy <code>&lt;EXTENSION_ID&gt;</code> tại <code>chrome://extensions/</code> → SaveAll (Full), sau đó Reload extension.</p>
+        <p class="setup-note" data-i18n="setup_note">Tải lại SaveAll (Full) sau khi cài. Script tự dùng ID cố định <code>pdgjpakapfkglkbmcagigepcdjhpoifi</code>.</p>
       </div>
     </section>
 
@@ -182,7 +202,7 @@
   <footer class="footer">
     <div class="container footer-inner">
       <span>© 2026 SaveAll · saveall.taict.dev</span>
-      <a href="https://github.com/taict-dev/downloadall-releases" target="_blank" rel="noreferrer noopener">GitHub Releases</a>
+      <a href="https://github.com/taict-dev/ex-SaveAll" target="_blank" rel="noreferrer noopener">GitHub · ex-SaveAll</a>
     </div>
   </footer>
 

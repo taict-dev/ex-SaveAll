@@ -4,7 +4,11 @@ Tệp này dùng định dạng Keep a Changelog và đánh số phiên bản th
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-27
+
 ### Added
+
+- Thêm biểu tượng SaveAll và ảnh chụp giao diện Store. Bản Full và bộ cài companion có trên GitHub Releases của ex-SaveAll.
 
 - Pick trên Instagram chọn đúng ảnh hoặc video trong bài đăng, carousel, Reels và Stories, đồng thời ghép tiếng khi video dùng DASH tách luồng.
 

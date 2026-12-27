@@ -6,6 +6,8 @@ const target = resolveBuildTarget(process.env.BUILD_TARGET);
 // Fixed public SPKI key so SaveAll (Full) keeps the same Chrome Extension ID (pdgjpakapfkglkbmcagigepcdjhpoifi) on every machine.
 const FULL_MANIFEST_KEY = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1Fhr34YIB8jJ/qQWyxwWhllOPj/vZKI7c+sM5lHHbdZIEXg/f+7LLWY9WTNedqfKGSeWFDD+Uw+v8CvBN6G5Z0WyLJOe05fQnFSfvyM/rF2UdwWS7D2KpjNZGxgl2amL9yIkFFIpjgKMwk4ZKJVppQsWf8hEFHJ/wJvvE3BveCZOLJBFuDxymBRrUSbwpJWRRV6CwRUSWkFwe+KzdDiqgXZNX9cTAFJaY3dXyBEOMhATYdeIl1soOLLWNBGskOjWB4jP+E2bUz6iEgGPpkRGnZ0jIwbOwz/W+fdeXAPfhjcFLqthnIvKLup3vKNrYIg7TocO4r8VG1gko0bVTxcWgQIDAQAB';
 
+const icons = { 16: 'icons/16.png', 32: 'icons/32.png', 48: 'icons/48.png', 128: 'icons/128.png' };
+
 export default defineConfig({
   manifestVersion: 3,
   outDir: '.output',
@@ -35,6 +37,8 @@ export default defineConfig({
     },
   },
   manifest: {
+    icons,
+    action: { default_icon: icons },
     name: isFullTarget(target) ? 'SaveAll (Full)' : 'SaveAll',
     description: 'All-in-One Creator Media Grabber',
     ...(isFullTarget(target) ? { key: FULL_MANIFEST_KEY } : {}),
