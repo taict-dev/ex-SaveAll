@@ -16,6 +16,7 @@ it.each([
   ['unsplash.com/123', 'unsplash'],
   ['pexels.com/123', 'pexels'],
   ['pixabay.com/123', 'pixabay'],
+  ['vk.ru/123', 'vk'],
   ['vk.com/123', 'vk'],
   ['kwai.com/123', 'kwai'],
   ['imgur.com/123', 'imgur'],

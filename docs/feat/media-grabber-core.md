@@ -79,7 +79,7 @@ Các mốc trên dùng nguồn trực tiếp từ trang. Nội dung chưa tải 
 
 ## Gallery và Studio (0.5.0)
 
-Từ popup, mở Gallery để xem tối đa 200 mục của tab nguồn. Ngôi sao đánh dấu biến thể có kích thước hình lớn nhất đã phát hiện, sau đó ưu tiên dung lượng. Dùng Check sizes để đo các tệp chưa rõ dung lượng. Đổi bộ lọc sẽ đặt lại lựa chọn. Downloads hiển thị tối đa 100 lượt của tiện ích trong 500 lượt gần đây nhất của trình duyệt. Chức năng tiếp tục phụ thuộc nguồn và trình duyệt. Cảnh báo trùng so sánh URL khi tải qua Gallery.
+Từ popup, mở Gallery để xem tối đa 200 mục của tab nguồn. Ngôi sao đánh dấu biến thể có kích thước hình lớn nhất đã phát hiện, sau đó ưu tiên dung lượng. Dùng Check sizes để đo các tệp chưa rõ dung lượng. Đổi bộ lọc vẫn giữ các mục đã chọn, kể cả mục đang ẩn. Downloads hiển thị tối đa 100 lượt của tiện ích trong 500 lượt gần đây nhất của trình duyệt. Chức năng tiếp tục phụ thuộc nguồn và trình duyệt. Cảnh báo trùng so sánh URL khi tải qua Gallery.
 
 Studio xử lý tệp cục bộ. Hỗ trợ xuất PNG, JPEG, WebP, AVIF, MP4 và M4A tùy codec của trình duyệt. Với video, chọn mốc bắt đầu để lưu ảnh hoặc chọn thêm mốc kết thúc để tạo GIF tối đa 10 giây, 10 khung/giây, cạnh dài tối đa 640 px. Giữ tab mở tới khi hoàn tất. Mẫu Smart folder áp dụng cho tải nhanh theo nền tảng, tác giả và ngày khi có thông tin.
 

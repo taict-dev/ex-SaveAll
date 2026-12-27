@@ -10,6 +10,7 @@ export const socialSites = [
   ['unsplash', 'Unsplash', 'unsplash.com', 'figure', /\/([^/]+)\/?$/],
   ['pexels', 'Pexels', 'pexels.com', 'figure', /\/([^/]+)\/?$/],
   ['pixabay', 'Pixabay', 'pixabay.com', 'figure', /\/([^/]+)\/?$/],
+  ['vk', 'VK', 'vk.ru', '.wall_item, .post', /\/([^/]+)\/?$/],
   ['vk', 'VK', 'vk.com', '.wall_item, .post', /\/([^/]+)\/?$/],
   ['kwai', 'Kwai', 'kwai.com', '.video-card', /\/([^/]+)\/?$/],
   ['imgur', 'Imgur', 'imgur.com', '.Post-content, .Gallery-Content', /\/([^/]+)\/?$/],

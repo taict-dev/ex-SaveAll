@@ -45,3 +45,13 @@ it("matches resolution, size and normalized format together", () => {
     matchesFilter({ ...variants[0], sizeBytes: undefined }, 0, 1, ""),
   ).toBe(false);
 });
+
+it("offers original quality alongside the exact thumbnail", () => {
+  const thumb = { ...variants[0], url: "https://i.pinimg.com/236x/test.jpg" };
+  const options = directVariants({ ...item, variants: [thumb] });
+  expect(options.map((v) => v.url)).toEqual([
+    "https://i.pinimg.com/originals/test.jpg",
+    thumb.url,
+  ]);
+  expect(directVariants({ ...item, variants: options })).toHaveLength(2);
+});

@@ -1,8 +1,9 @@
+import { rewriteToMaxRes } from "./max-res-rewriter";
 import type { MediaItem, MediaVariant } from "./types";
 
 export function directVariants(item: MediaItem) {
   const score = (v: MediaVariant) => (v.width || 1) * (v.height || 1);
-  return item.variants
+  const variants = item.variants
     .filter(
       (v) =>
         /^https?:\/\//i.test(v.url) &&
@@ -13,6 +14,17 @@ export function directVariants(item: MediaItem) {
     .sort(
       (a, b) => score(b) - score(a) || (b.sizeBytes || 0) - (a.sizeBytes || 0),
     );
+  if (item.kind === "image" && variants.length) {
+    const original = rewriteToMaxRes(variants[0].url);
+    if (original.rewritten && !variants.some((v) => v.url === original.url))
+      variants.unshift({
+        id: "original-" + variants[0].id,
+        url: original.url,
+        label: "Original",
+        sizeStatus: "unknown",
+      });
+  }
+  return variants;
 }
 
 export function matchesFilter(

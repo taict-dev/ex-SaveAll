@@ -2,7 +2,7 @@ import { localize, translate } from "../../src/ui/languages";
 import "../../src/ui/inspector.css";
 import "./style.css";
 import { directVariants, matchesFilter } from "../../src/core/gallery";
-import { rewriteToMaxRes } from "../../src/core/max-res-rewriter";
+import { distinctFiles } from "../../src/core/post-batch";
 import { sanitizeFilename } from "../../src/core/media-resolver";
 import type {
   TabStateResponse,
@@ -60,6 +60,7 @@ tabs.forEach((button, index) =>
 tabs[0].click();
 let sourceUrl = "";
 let items: TabStateResponse["items"] = [];
+const choices = new Map<string, string>();
 const selected = new Map<string, PostEntry>();
 const grid = el(".grid");
 function updateCount() {
@@ -109,11 +110,17 @@ function render() {
           v.id,
         ),
       );
+    const saved = choices.get(item.id);
+    if (variants.some((v) => v.id === saved)) options.value = saved!;
+    if (saved && selected.has(item.id) && !variants.some((v) => v.id === saved))
+      continue;
+    check.checked = selected.has(item.id);
     const title = document.createElement("p");
     title.textContent = item.title;
     function sync() {
       const v = variants[options.selectedIndex];
-      const url = item.kind === "image" ? rewriteToMaxRes(v.url).url : v.url;
+      const url = v.url;
+      choices.set(item.id, v.id);
       if (preview.src !== url) preview.src = url;
       const ext =
         new URL(url).pathname.match(/\.[a-z0-9]{2,5}$/i)?.[0] ||
@@ -123,7 +130,7 @@ function render() {
             ? ".mp3"
             : ".mp4");
       if (check.checked)
-        selected.set(best.url, {
+        selected.set(item.id, {
           url,
           kind: item.kind,
           filename: sanitizeFilename(
@@ -132,7 +139,7 @@ function render() {
               : item.title + ext,
           ),
         });
-      else selected.delete(best.url);
+      else selected.delete(item.id);
       updateCount();
     }
     check.onchange = options.onchange = sync;
@@ -142,15 +149,18 @@ function render() {
     card.append(preview, check, title, options);
     grid.append(card);
   }
-  selected.clear();
   updateCount();
   if (!grid.childElementCount)
     grid.textContent = translate("No matching direct media");
 }
 input("reload").onclick = run(async () => {
   const state: TabStateResponse = await call({ type: "GET_TAB_STATE", tabId });
+  const valid = new Set(state.items.map((item) => item.id));
+  for (const id of selected.keys()) if (!valid.has(id)) selected.delete(id);
   sourceUrl = state.documentUrl;
-  items = state.items.filter((item) => item.kind !== "file");
+  items = state.items
+    .filter((item) => item.kind !== "file")
+    .map((item) => ({ ...item, variants: directVariants(item) }));
   render();
 });
 for (const filter of app.querySelectorAll(".filters input,.filters select"))
@@ -189,7 +199,7 @@ async function records() {
     .slice(0, 100);
 }
 async function save(zip: boolean) {
-  const entries = [...selected.values()];
+  const entries = distinctFiles([...selected.values()]);
   const previous = await records();
   if (
     entries.some((e) =>
@@ -201,11 +211,12 @@ async function save(zip: boolean) {
   const tab = await chrome.tabs.get(tabId);
   if (tab.url && sourceUrl && tab.url !== sourceUrl)
     throw Error("Source page changed. Refresh the gallery.");
-  if (zip) await call({ type: "QUICK_DOWNLOAD_ZIP", entries });
+  if (zip) await call({ type: "QUICK_DOWNLOAD_ZIP", exact: true, entries });
   else
     for (const entry of entries)
       await call({
         type: "QUICK_DOWNLOAD",
+        exact: true,
         url: entry.url,
         title: entry.filename,
         kind: entry.kind,
@@ -218,6 +229,9 @@ input("zip").onclick = run(() => save(true));
 async function historyList() {
   const jobs = el("#jobs");
   const downloads = await records();
+  const stored = (await chrome.storage.session.get("downloadall_jobs_v1"))
+    .downloadall_jobs_v1;
+  const managed: TabStateResponse["jobs"] = Array.isArray(stored) ? stored : [];
   jobs.replaceChildren();
   for (const d of downloads) {
     const row = document.createElement("div");
@@ -243,8 +257,9 @@ async function historyList() {
     if (d.canResume) action("Resume", () => chrome.downloads.resume(d.id));
     if (d.state === "in_progress")
       action("Cancel", () => chrome.downloads.cancel(d.id));
-    if (d.state === "interrupted" && !d.canResume && /^https?:/.test(d.url))
-      action("Retry", () => chrome.downloads.download({ url: d.url }));
+    const job = managed.find((j) => j.downloadId === d.id);
+    if (d.state === "interrupted" && !d.canResume && job)
+      action("Retry", () => call({ type: "RETRY_DOWNLOAD", jobId: job.id }));
     if (d.state === "complete" && d.exists)
       action("Show", async () => chrome.downloads.show(d.id));
     jobs.append(row);

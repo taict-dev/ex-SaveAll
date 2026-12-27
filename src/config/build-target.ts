@@ -30,6 +30,7 @@ export function getStorePageMatches(): string[] {
     '*://*.unsplash.com/*',
     '*://*.pexels.com/*',
     '*://*.pixabay.com/*',
+    '*://*.vk.ru/*',
     '*://*.vk.com/*',
     '*://*.kwai.com/*',
     '*://*.imgur.com/*',

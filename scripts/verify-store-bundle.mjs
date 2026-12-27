@@ -14,6 +14,7 @@ const ALLOWED_STORE_PAGE_HOSTS = new Set([
   '*://*.unsplash.com/*',
   '*://*.pexels.com/*',
   '*://*.pixabay.com/*',
+  '*://*.vk.ru/*',
   '*://*.vk.com/*',
   '*://*.kwai.com/*',
   '*://*.imgur.com/*',

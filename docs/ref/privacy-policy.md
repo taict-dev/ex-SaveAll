@@ -41,7 +41,7 @@ Studio reads the local files you select for conversion. Gallery checks browser d
 ### Store permissions and site access
 
 The Store build requests the minimum permissions needed to detect, display and download media.
-The Store build runs on TikTok, Bilibili, Douyin, Instagram, Threads, Reddit, Facebook, X, Pinterest, Shopee, Lazada, Xiaohongshu (Rednote), Kuaishou, Lemon8, Bluesky, Tumblr, Vimeo, Dailymotion, Weibo, Flickr, Behance, Dribbble and two Mastodon servers (mastodon.social and mastodon.online). Additional experimental sites include Taobao, Tmall, 1688, AliExpress, Amazon.com, ArtStation, DeviantArt, Pixiv, Unsplash, Pexels, Pixabay, VK, Kwai, Imgur, Giphy and Tenor. Host permissions also cover media delivery domains. The generated manifest lists each origin.
+The Store build runs on TikTok, Bilibili, Douyin, Instagram, Threads, Reddit, Facebook, X, Pinterest, Shopee, Lazada, Xiaohongshu (Rednote), Kuaishou, Lemon8, Bluesky, Tumblr, Vimeo, Dailymotion, Weibo, Flickr, Behance, Dribbble and two Mastodon servers (mastodon.social and mastodon.online). Additional experimental sites include Taobao, Tmall, 1688, AliExpress, Amazon.com, ArtStation, DeviantArt, Pixiv, Unsplash, Pexels, Pixabay, VK (vk.com and vk.ru), Kwai, Imgur, Giphy and Tenor. Host permissions also cover media delivery domains. The generated manifest lists each origin.
 
 - `activeTab` gives SaveAll temporary access to the current tab when you invoke the extension.
 - `webRequest` detects media requests on supported sites as pages load.

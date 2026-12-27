@@ -453,7 +453,7 @@ export default defineBackground(() => {
       return downloadStream(stream);
     }
 
-    const url = request.kind === "image" ? rewriteToMaxRes(sourceUrl).url : sourceUrl;
+    const url = request.kind === "image" && !request.exact ? rewriteToMaxRes(sourceUrl).url : sourceUrl;
     const dataExt = url.match(/^data:image\/(jpeg|jpg|png|webp|gif|avif|bmp);base64,/i)?.[1]?.toLowerCase();
     const fallback = dataExt ? "." + (dataExt === "jpeg" ? "jpg" : dataExt) : request.kind === "image" ? ".jpg" : request.kind === "audio" ? ".mp3" : ".mp4";
     const ext = new URL(url).pathname.match(/\.[a-z0-9]{1,10}$/i)?.[0] ?? fallback;
@@ -567,7 +567,7 @@ export default defineBackground(() => {
 
   async function quickDownloadZip(request: QuickDownloadZipRequest) {
     const entries: ZipJobEntry[] = request.entries.map(({ url, filename, kind }) => ({
-      url: kind === "image" ? rewriteToMaxRes(url).url : mediaSourceUrl(url, kind),
+      url: kind === "image" && !request.exact ? rewriteToMaxRes(url).url : mediaSourceUrl(url, kind),
       filename,
       ...(kind === "image" && request.convert && { convert: request.convert }),
     }));
