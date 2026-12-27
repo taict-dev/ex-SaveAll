@@ -38,13 +38,14 @@ export default defineConfig({
   },
   manifest: {
     icons,
+    content_security_policy: { extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },
     action: { default_icon: icons },
     name: isFullTarget(target) ? 'SaveAll (Full)' : 'SaveAll',
     description: 'All-in-One Creator Media Grabber',
     ...(isFullTarget(target) ? { key: FULL_MANIFEST_KEY } : {}),
     permissions: isFullTarget(target)
-      ? ['activeTab', 'storage', 'downloads', 'declarativeNetRequest', 'offscreen', 'sidePanel', 'webRequest', 'nativeMessaging']
-      : ['activeTab', 'storage', 'downloads', 'declarativeNetRequest', 'offscreen', 'sidePanel', 'webRequest'],
+      ? ['activeTab', 'contextMenus', 'storage', 'downloads', 'declarativeNetRequest', 'offscreen', 'sidePanel', 'webRequest', 'nativeMessaging']
+      : ['activeTab', 'contextMenus', 'storage', 'downloads', 'declarativeNetRequest', 'offscreen', 'sidePanel', 'webRequest'],
     host_permissions: isFullTarget(target) ? ['http://*/*', 'https://*/*'] : getStoreHostPermissions(),
     side_panel: { default_path: 'sidepanel.html' },
   },

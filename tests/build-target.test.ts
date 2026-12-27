@@ -13,6 +13,23 @@ import {
 } from "../src/config/build-target";
 
 const storePageHosts = [
+  "*://*.taobao.com/*",
+  "*://*.tmall.com/*",
+  "*://*.1688.com/*",
+  "*://*.aliexpress.com/*",
+  "*://*.amazon.com/*",
+  "*://*.artstation.com/*",
+  "*://*.deviantart.com/*",
+  "*://*.pixiv.net/*",
+  "*://*.unsplash.com/*",
+  "*://*.pexels.com/*",
+  "*://*.pixabay.com/*",
+  "*://*.vk.ru/*",
+  "*://*.vk.com/*",
+  "*://*.kwai.com/*",
+  "*://*.imgur.com/*",
+  "*://*.giphy.com/*",
+  "*://*.tenor.com/*",
   "*://*.rednote.com/*",
   "*://*.xiaohongshu.com/*",
   "*://*.kuaishou.com/*",
@@ -63,6 +80,14 @@ const storePageHosts = [
 
 const storeHosts = [
   ...storePageHosts,
+  "*://*.aliexpress-media.com/*",
+  "*://*.media-amazon.com/*",
+  "*://*.ssl-images-amazon.com/*",
+  "*://*.wixmp.com/*",
+  "*://*.pximg.net/*",
+  "*://*.userapi.com/*",
+  "*://*.vkuser.net/*",
+  "*://*.kwai.net/*",
   "*://*.xhscdn.com/*",
   "*://*.kwimgs.com/*",
   "*://*.kscdn.com/*",

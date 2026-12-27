@@ -14,6 +14,7 @@ interface DownloadParams {
   filename: string;
   referrer?: string;
   totalBytes?: number;
+  useFolders?: boolean;
 }
 
 interface StoredJob extends DownloadJob {
@@ -113,7 +114,7 @@ async function startJob(jobs: StoredJob[], params: DownloadParams): Promise<Down
     mediaId: params.mediaId,
     variantId: params.variantId,
     url: params.url,
-    filename: sanitizeFilename(params.filename),
+    filename: params.useFolders ? params.filename.split('/').map(segment => sanitizeFilename(segment)).join('/') : sanitizeFilename(params.filename),
     status: 'queued',
     bytesReceived: 0,
     totalBytes: params.totalBytes ?? 0,
@@ -238,7 +239,7 @@ export class DownloadManager {
     return withJobs(async jobs => {
       const job = jobs.find(entry => entry.id === jobId);
       if (!job || !['failed', 'interrupted', 'cancelled'].includes(job.status)) return null;
-      return startJob(jobs, job);
+      return startJob(jobs, { ...job, useFolders: job.filename.includes('/') });
     });
   }
 

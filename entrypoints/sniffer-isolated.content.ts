@@ -1,3 +1,4 @@
+import { bestImage } from "../src/core/generic-media";
 import { defineContentScript } from "wxt/utils/define-content-script";
 import type { MainHookMessage, MediaKind, RawMediaCandidate, RuntimeRequest } from "../src/core/types";
 
@@ -14,19 +15,6 @@ function resolveUrl(value: string): URL | undefined {
   }
 }
 
-function largestSrcset(srcset: string) {
-  let largest = "";
-  let max = 0;
-  for (const [, url, descriptor] of srcset.matchAll(/(?:^|,)\s*(\S+)(?:\s+(\d*\.?\d+)[wx])?\s*(?=,|$)/g)) {
-    const score = Number(descriptor ?? 1);
-    if (url && score > max) {
-      largest = url;
-      max = score;
-    }
-  }
-  return largest;
-}
-
 function dimensions(width: number, height: number) {
   return width && height ? { width, height } : {};
 }
@@ -39,9 +27,10 @@ function scan(element: Element, add: (candidate: Omit<RawMediaCandidate, "source
       ...(element.alt && { title: element.alt }),
     };
     add({ ...image, url: element.currentSrc || element.getAttribute("src") || "" });
-    const largest = largestSrcset(element.srcset);
+    const largest = bestImage(element);
     if (largest) add({ ...image, url: largest });
   } else if (element instanceof HTMLMediaElement) {
+    if (element.mediaKeys) return;
     const video = element instanceof HTMLVideoElement;
     const kind: MediaKind = video ? "video" : "audio";
     const media = { kind, ...(video && dimensions(element.videoWidth, element.videoHeight)) };

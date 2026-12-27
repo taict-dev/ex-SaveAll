@@ -1,6 +1,6 @@
 {
   "name": "downloadall",
-  "version": "0.2.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,6 +15,9 @@
     "package:full": "node scripts/package-extension.mjs full"
   },
   "dependencies": {
+    "@jsquash/avif": "^2.1.1",
+    "gifenc": "^1.0.3",
+    "mediabunny": "^1.66.8",
     "mux.js": "^6.3.0"
   },
   "devDependencies": {

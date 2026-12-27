@@ -3,7 +3,7 @@ import type { PostEntry, PostInfo } from "../src/core/types";
 import { defineBackground } from "wxt/utils/define-background";
 import { handleFullRuntimeMessage } from "#full-adapters";
 import { getRegisteredAdapters } from "../src/adapters/registry";
-import { getStoreHostPermissions } from "../src/config/build-target";
+import { getStoreHostPermissions, getStorePageMatches } from "../src/config/build-target";
 import { DownloadManager } from "../src/core/download-manager";
 import { formatMediaFilename } from "../src/core/naming";
 import { extractOgImage } from "../src/core/search-image-extractor";
@@ -453,7 +453,7 @@ export default defineBackground(() => {
       return downloadStream(stream);
     }
 
-    const url = request.kind === "image" ? rewriteToMaxRes(sourceUrl).url : sourceUrl;
+    const url = request.kind === "image" && !request.exact ? rewriteToMaxRes(sourceUrl).url : sourceUrl;
     const dataExt = url.match(/^data:image\/(jpeg|jpg|png|webp|gif|avif|bmp);base64,/i)?.[1]?.toLowerCase();
     const fallback = dataExt ? "." + (dataExt === "jpeg" ? "jpg" : dataExt) : request.kind === "image" ? ".jpg" : request.kind === "audio" ? ".mp3" : ".mp4";
     const ext = new URL(url).pathname.match(/\.[a-z0-9]{1,10}$/i)?.[0] ?? fallback;
@@ -462,6 +462,7 @@ export default defineBackground(() => {
       tabId,
       mediaId: "quick-" + crypto.randomUUID(),
       variantId: "direct",
+      useFolders: true,
       url,
       filename,
       ...(request.referrer !== undefined && { referrer: request.referrer }),
@@ -566,7 +567,7 @@ export default defineBackground(() => {
 
   async function quickDownloadZip(request: QuickDownloadZipRequest) {
     const entries: ZipJobEntry[] = request.entries.map(({ url, filename, kind }) => ({
-      url: kind === "image" ? rewriteToMaxRes(url).url : mediaSourceUrl(url, kind),
+      url: kind === "image" && !request.exact ? rewriteToMaxRes(url).url : mediaSourceUrl(url, kind),
       filename,
       ...(kind === "image" && request.convert && { convert: request.convert }),
     }));
@@ -616,6 +617,24 @@ export default defineBackground(() => {
       ? rewriteToMaxRes(entry.url).url : mediaSourceUrl(entry.url, entry.kind))) });
     return result;
   }
+
+  chrome.runtime.onInstalled.addListener(() => {
+    chrome.contextMenus.removeAll(() => {
+      chrome.contextMenus.create({
+        id: "saveall-direct", title: "SaveAll · Download", contexts: ["image", "video", "audio"],
+        documentUrlPatterns: __BUILD_TARGET__ === "store" ? getStorePageMatches() : ["http://*/*", "https://*/*"],
+        targetUrlPatterns: ["http://*/*", "https://*/*"],
+      });
+    });
+  });
+
+  chrome.contextMenus.onClicked.addListener((item, tab) => {
+    if (item.menuItemId !== "saveall-direct" || !item.srcUrl || !isPublicHttpUrl(item.srcUrl)) return;
+    const kind = item.mediaType;
+    if (kind !== "audio" && kind !== "video" && kind !== "image") return;
+    void quickDownload({ type: "QUICK_DOWNLOAD", kind, url: item.srcUrl, referrer: item.pageUrl }, tab?.id ?? -1)
+      .catch(error => console.warn("SaveAll download failed", error.message));
+  });
 
   console.info("[SaveAll] Service worker initialized", __BUILD_TARGET__);
   recoverJobs();

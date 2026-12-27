@@ -36,17 +36,18 @@ The optional ZIP queue keeps selected URLs and filenames across tabs until you c
 Navigating to a new page or closing a tab clears that tab’s media list.
 Downloads can continue after you leave a page, so SaveAll keeps active jobs and up to 100 recent completed, failed or canceled jobs for the session.
 Restarting your browser clears all of these temporary records.
-You can delete saved files and clear your browser’s download history separately.
+Studio reads the local files you select for conversion. Gallery checks browser download history to show recent SaveAll downloads and flag repeated URLs. Your language preference is stored locally. You can delete saved files and clear your browser’s download history separately.
 
 ### Store permissions and site access
 
 The Store build requests the minimum permissions needed to detect, display and download media.
-The Store build runs on TikTok, Bilibili, Douyin, Instagram, Threads, Reddit, Facebook, X, Pinterest, Shopee, Lazada, Xiaohongshu (Rednote), Kuaishou, Lemon8, Bluesky, Tumblr, Vimeo, Dailymotion, Weibo, Flickr, Behance, Dribbble and two Mastodon servers (mastodon.social and mastodon.online). Host permissions also cover media delivery domains. The generated manifest lists each origin.
+The Store build runs on TikTok, Bilibili, Douyin, Instagram, Threads, Reddit, Facebook, X, Pinterest, Shopee, Lazada, Xiaohongshu (Rednote), Kuaishou, Lemon8, Bluesky, Tumblr, Vimeo, Dailymotion, Weibo, Flickr, Behance, Dribbble and two Mastodon servers (mastodon.social and mastodon.online). Additional experimental sites include Taobao, Tmall, 1688, AliExpress, Amazon.com, ArtStation, DeviantArt, Pixiv, Unsplash, Pexels, Pixabay, VK (vk.com and vk.ru), Kwai, Imgur, Giphy and Tenor. Host permissions also cover media delivery domains. The generated manifest lists each origin.
 
 - `activeTab` gives SaveAll temporary access to the current tab when you invoke the extension.
 - `webRequest` detects media requests on supported sites as pages load.
 - `storage` keeps tab and download records in session memory.
 - `sidePanel` displays detected media alongside the page.
+- `contextMenus` adds a right-click action for direct media on supported sites.
 - `downloads` saves the files you select and checks their status in the browser’s download list.
 - `declarativeNetRequest` sets a temporary referrer header when a download requires it.
 - `offscreen` lets the browser process images, archives and media streams locally.
