@@ -90,15 +90,18 @@
           </article>
         </div>
 
-        <div class="platforms">
-          <span class="plat-label" data-i18n="plat_label">Nền tảng hỗ trợ:</span>
-          <span class="chip">Facebook</span>
-          <span class="chip">Instagram</span>
-          <span class="chip">TikTok</span>
-          <span class="chip">X (Twitter)</span>
-          <span class="chip">Pinterest</span>
-          <span class="chip chip-full">YouTube (Full)</span>
-        </div>
+        <section id="sites" aria-labelledby="sites-title">
+          <h2 id="sites-title" data-i18n="plat_label">Website hỗ trợ</h2>
+          <p data-i18n="sites_note">Các mốc 0.2–0.4 đang thử nghiệm với media tải trực tiếp đã hiển thị trong bài. Chỉ tải nội dung bạn có quyền lưu.</p>
+          <div class="platforms">
+            <label><span data-i18n="search_sites">Tìm website</span> <input id="site-search" type="search"></label>
+            <label><span data-i18n="edition">Phiên bản</span>
+              <select id="edition"><option value="all" data-i18n="all_sites">Tất cả</option><option>Store</option><option>Full</option></select>
+            </label>
+          </div>
+          <ul class="platforms" id="site-list"></ul>
+          <p id="no-sites" hidden data-i18n="no_sites">Không tìm thấy website phù hợp.</p>
+        </section>
       </div>
     </section>
 

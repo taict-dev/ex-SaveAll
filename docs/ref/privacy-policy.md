@@ -5,12 +5,13 @@
 SaveAll xử lý toàn bộ dữ liệu ngay trong trình duyệt, không dùng máy chủ bên ngoài để xử lý hay lưu trữ dữ liệu.
 Tiện ích không thu thập số liệu sử dụng, không theo dõi người dùng, không đặt cookie theo dõi và không hiển thị quảng cáo.
 Khi bạn chuyển trang hoặc đóng tab, SaveAll xóa danh sách media của trang đó.
+Hàng đợi ZIP giữ URL và tên tệp trong phiên cho tới khi tải, xóa hoặc khởi động lại trình duyệt. Mẫu tên tệp được lưu cục bộ qua các phiên.
 Thông tin về các lượt tải có thể còn trong bộ nhớ cho đến khi bạn khởi động lại trình duyệt.
 SaveAll không bán hoặc chuyển dữ liệu đã lưu cho bên thứ ba.
 
 ## English (canonical version)
 
-Last updated December 25, 2026
+Last updated December 27, 2026
 
 This policy covers **SaveAll** as distributed through Microsoft Edge Add-ons and the Chrome Web Store.
 
@@ -30,6 +31,8 @@ SaveAll keeps its temporary records only in browser memory, including the in-mem
 - **Media list.** SaveAll uses page and media URLs, titles, formats, dimensions and file sizes to show you what you can download in each tab.
 - **Active download jobs.** SaveAll keeps the source URL, filename, progress and status so you can track downloads even after closing the popup.
 
+The optional ZIP queue keeps selected URLs and filenames across tabs until you clear the queue, start the ZIP download successfully or restart the browser. Failed entries remain available for retry. Filenames can include the public author and post date. Your filename template stays in local extension storage across restarts.
+
 Navigating to a new page or closing a tab clears that tab’s media list.
 Downloads can continue after you leave a page, so SaveAll keeps active jobs and up to 100 recent completed, failed or canceled jobs for the session.
 Restarting your browser clears all of these temporary records.
@@ -38,15 +41,7 @@ You can delete saved files and clear your browser’s download history separatel
 ### Store permissions and site access
 
 The Store build requests the minimum permissions needed to detect, display and download media.
-Its host permissions cover only six domains and their subdomains across five platforms.
-
-| Platform | Domains |
-| --- | --- |
-| TikTok | `tiktok.com` |
-| Instagram | `instagram.com` |
-| Facebook | `facebook.com` |
-| X | `x.com`, `twitter.com` |
-| Pinterest | `pinterest.com` |
+The Store build runs on TikTok, Bilibili, Douyin, Instagram, Threads, Reddit, Facebook, X, Pinterest, Shopee, Lazada, Xiaohongshu, Kuaishou, Lemon8, Bluesky, Tumblr, Vimeo, Dailymotion, Weibo, Flickr, Behance, Dribbble and two Mastodon servers (mastodon.social and mastodon.online). Host permissions also cover media delivery domains. The generated manifest lists each origin.
 
 - `activeTab` gives SaveAll temporary access to the current tab when you invoke the extension.
 - `webRequest` detects media requests on supported sites as pages load.

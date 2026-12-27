@@ -1,3 +1,5 @@
+import { batchKey, distinctFiles } from "../src/core/post-batch";
+import type { PostEntry, PostInfo } from "../src/core/types";
 import { defineBackground } from "wxt/utils/define-background";
 import { handleFullRuntimeMessage } from "#full-adapters";
 import { getRegisteredAdapters } from "../src/adapters/registry";
@@ -7,13 +9,13 @@ import { formatMediaFilename } from "../src/core/naming";
 import { extractOgImage } from "../src/core/search-image-extractor";
 import { rewriteToMaxRes } from "../src/core/max-res-rewriter";
 import { classifyMediaKind, mergeCandidatesIntoState, parseContentLength, sanitizeFilename, stripByteRangeParams } from "../src/core/media-resolver";
-import type { DownloadJob, ImageConvertOptions, MediaItem, MediaKind, MediaVariant, OffscreenRequest, RawMediaCandidate, RuntimeRequest, TabMediaState, TabStateResponse, ZipJobEntry } from "../src/core/types";
+import type { DownloadJob, MediaItem, MediaKind, MediaVariant, OffscreenRequest, RawMediaCandidate, RuntimeRequest, TabMediaState, TabStateResponse, ZipJobEntry } from "../src/core/types";
 
 const tabStorageKey = "downloadall_tabs_v1";
 const maxTabItems = 200;
 type SavedTab = TabMediaState & { documentId?: string; previousDocumentId?: string };
-type QuickDownloadRequest = { type: "QUICK_DOWNLOAD"; url: string; kind: MediaKind; title?: string; referrer?: string };
-type QuickDownloadZipRequest = { type: "QUICK_DOWNLOAD_ZIP"; entries: { url: string; filename: string; kind: MediaKind }[]; convert?: ImageConvertOptions };
+type QuickDownloadRequest = Extract<RuntimeRequest, { type: "QUICK_DOWNLOAD" }>;
+type QuickDownloadZipRequest = Extract<RuntimeRequest, { type: "QUICK_DOWNLOAD_ZIP" }>;
 type BlobRequest = Exclude<OffscreenRequest, { type: "REVOKE_BLOB" | "LIST_BLOBS" }>;
 type BlobResult = { blobUrl: string; sizeBytes: number } & (
   | { width: number; height: number; mimeType: string }
@@ -215,7 +217,7 @@ export default defineBackground(() => {
   }
   void cleanupOffscreenDnrRules().catch(() => {});
 
-  async function resolveQuickFilename(rawTitle: string, ext: string, referrer?: string): Promise<string> {
+  async function resolveQuickFilename(rawTitle: string, ext: string, referrer?: string, info?: PostInfo): Promise<string> {
     const cleanExt = ext.replace(/^\./, "").toLowerCase();
     const stored = await chrome.storage.local.get("saveall_naming_template").catch(() => ({} as Record<string, unknown>));
     const template = typeof stored.saveall_naming_template === "string" ? stored.saveall_naming_template.trim() : "";
@@ -230,7 +232,7 @@ export default defineBackground(() => {
       }
     })();
     const date = new Date().toISOString().slice(0, 10);
-    return formatMediaFilename(template, { platform, author: "media", date, title: rawTitle, ext: cleanExt });
+    return formatMediaFilename(template, { platform: info?.platform || platform, author: info?.author || "media", date: info?.date || date, title: rawTitle, ext: cleanExt });
   }
 
   async function probeOgImage(rawUrl: string) {
@@ -455,7 +457,7 @@ export default defineBackground(() => {
     const dataExt = url.match(/^data:image\/(jpeg|jpg|png|webp|gif|avif|bmp);base64,/i)?.[1]?.toLowerCase();
     const fallback = dataExt ? "." + (dataExt === "jpeg" ? "jpg" : dataExt) : request.kind === "image" ? ".jpg" : request.kind === "audio" ? ".mp3" : ".mp4";
     const ext = new URL(url).pathname.match(/\.[a-z0-9]{1,10}$/i)?.[0] ?? fallback;
-    const filename = await resolveQuickFilename(title, ext, request.referrer);
+    const filename = await resolveQuickFilename(title, ext, request.referrer, request.info);
     return manager.startDownload({
       tabId,
       mediaId: "quick-" + crypto.randomUUID(),
@@ -512,7 +514,7 @@ export default defineBackground(() => {
     const videoUrl = mediaSourceUrl(request.videoUrl, "video");
     const audioUrl = mediaSourceUrl(request.audioUrl, "audio");
     const title = request.title?.trim() || "video";
-    const filename = await resolveQuickFilename(title, ".mp4", request.referrer);
+    const filename = await resolveQuickFilename(title, ".mp4", request.referrer, request.info);
     const jobId = crypto.randomUUID();
     if (tabId >= 0) offscreenTabs.set(jobId, tabId);
     try {
@@ -532,7 +534,7 @@ export default defineBackground(() => {
   async function quickDownloadAudio(request: Extract<RuntimeRequest, { type: "QUICK_DOWNLOAD_AUDIO" }>, tabId: number) {
     const videoUrl = mediaSourceUrl(request.videoUrl, "video");
     const title = (request.title?.trim() || "audio").replace(/\.[a-z0-9]{1,6}$/i, "") + "_audio";
-    const filename = await resolveQuickFilename(title, ".m4a", request.referrer);
+    const filename = await resolveQuickFilename(title, ".m4a", request.referrer, request.info);
     const jobId = crypto.randomUUID();
     if (tabId >= 0) offscreenTabs.set(jobId, tabId);
     try {
@@ -552,7 +554,7 @@ export default defineBackground(() => {
     const url = rewriteToMaxRes(request.url).url;
     const ext = request.format === "jpeg" ? "jpg" : "png";
     const title = (request.title?.trim() || "image").replace(/\.[a-z0-9]{1,6}$/i, "");
-    const filename = await resolveQuickFilename(title, ext, request.referrer);
+    const filename = await resolveQuickFilename(title, ext, request.referrer, request.info);
     return withReferrerRules([url], request.referrer, () => downloadBlob({
       target: "offscreen",
       type: "CONVERT_IMAGE",
@@ -568,12 +570,51 @@ export default defineBackground(() => {
       filename,
       ...(kind === "image" && request.convert && { convert: request.convert }),
     }));
-    return downloadBlob({
-      target: "offscreen",
-      type: "BUILD_ZIP",
-      jobId: crypto.randomUUID(),
-      entries,
-    }, sanitizeFilename("downloadall-picked.zip"));
+    if (request.info) {
+      for (const entry of entries) {
+        const ext = entry.filename.match(/\.[a-z0-9]{1,10}$/i)?.[0] ?? ".bin";
+        entry.filename = await resolveQuickFilename(entry.filename, ext, undefined, request.info);
+      }
+    }
+    const filename = request.info
+      ? await resolveQuickFilename("downloadall-picked", "zip", undefined, request.info)
+      : "SaveAll-batch.zip";
+    const result = await downloadBlob({
+      target: "offscreen", type: "BUILD_ZIP", jobId: crypto.randomUUID(), entries,
+    }, filename);
+    const failed = "failedUrls" in result ? result.failedUrls : [];
+    return { ...result, failedUrls: failed, message: failed.length
+      ? "ZIP started. " + failed.length + " files failed."
+      : "ZIP started with " + entries.length + " files." };
+  }
+
+  let pending = Promise.resolve();
+  async function updateQueue(request: Extract<RuntimeRequest, { type: "QUEUE_POST" | "SAVE_QUEUE" | "CLEAR_QUEUE" }>) {
+    const storage = chrome.storage.session;
+    const stored = (await storage.get(batchKey))[batchKey];
+    const queue: PostEntry[] = Array.isArray(stored) ? stored : [];
+    if (request.type === "CLEAR_QUEUE") {
+      await storage.remove(batchKey);
+      return { ok: true, message: "Queue cleared." };
+    }
+    if (request.type === "QUEUE_POST") {
+      const added = distinctFiles([...queue, ...request.entries]).slice(queue.length);
+      if (!added.length) return { ok: true, message: "Already queued." };
+      if (queue.length + added.length > 100) throw new Error("Save the current queue first. Limit: 100 files.");
+      for (const entry of added) {
+        if (!isPublicHttpUrl(entry.url)) throw new Error("Unsupported media address.");
+        const ext = entry.filename.match(/\.[a-z0-9]{1,10}$/i)?.[0] ?? ".bin";
+        entry.filename = await resolveQuickFilename(entry.filename, ext, undefined, request.info);
+      }
+      await storage.set({ [batchKey]: queue.concat(added) });
+      return { ok: true, message: added.length + " added. Open SaveAll to download the queue." };
+    }
+    if (!queue.length) throw new Error("Queue is empty.");
+    const result = await quickDownloadZip({ type: "QUICK_DOWNLOAD_ZIP", entries: queue });
+    const failed = new Set(result.failedUrls);
+    await storage.set({ [batchKey]: queue.filter(entry => failed.has(entry.kind === "image"
+      ? rewriteToMaxRes(entry.url).url : mediaSourceUrl(entry.url, entry.kind))) });
+    return result;
   }
 
   console.info("[SaveAll] Service worker initialized", __BUILD_TARGET__);
@@ -724,6 +765,14 @@ export default defineBackground(() => {
         return respond(quickDownloadAudio(request, sender.tab?.id ?? -1));
       case "QUICK_CONVERT_IMAGE":
         return respond(quickConvertImage(request));
+      case "QUEUE_POST":
+      case "SAVE_QUEUE":
+      case "CLEAR_QUEUE": {
+        if (request.type !== "QUEUE_POST" && !sender.url?.startsWith(chrome.runtime.getURL(""))) return false;
+        const task = pending.then(() => updateQueue(request));
+        pending = task.then(() => {}, () => {});
+        return respond(task);
+      }
       case "QUICK_DOWNLOAD_ZIP":
         return respond(quickDownloadZip(request));
       case "CANCEL_DOWNLOAD":

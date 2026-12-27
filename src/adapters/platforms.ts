@@ -1,3 +1,4 @@
+import { socialSites, postPath } from './social';
 import { isBilibiliHost, isDouyinHost } from '../core/bilibili-douyin-extractor';
 import type { MediaAdapter } from './registry';
 
@@ -48,6 +49,8 @@ function onDomains(...domains: string[]) {
 }
 
 export const SHARED_PLATFORM_ADAPTERS: readonly PlatformAdapter[] = [
+  ...socialSites.map(([id, label, domain, , path]) =>
+    createPlatformAdapter(id, label, onDomains(domain), url => postPath(path, url.pathname))),
   createPlatformAdapter('bilibili', 'Bilibili', isBilibiliHost, ({ pathname }) => ({
     postId: pathname.match(/^\/video\/([^/]+)/)?.[1],
   })),

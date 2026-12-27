@@ -4,6 +4,10 @@ Tệp này dùng định dạng Keep a Changelog và đánh số phiên bản th
 
 ## [Unreleased]
 
+### Added
+
+- Thử nghiệm 12 nền tảng theo các mốc 0.2–0.4, hàng đợi ZIP nhiều bài, lọc URL trùng, tên tệp theo tác giả và ngày đăng, tìm website theo bản Store hoặc Full.
+
 ## [0.1.0] - 2026-12-27
 
 ### Added

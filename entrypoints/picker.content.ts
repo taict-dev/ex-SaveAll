@@ -1,3 +1,6 @@
+import { socialSites } from '../src/adapters/social';
+import { SHARED_PLATFORM_ADAPTERS } from '../src/adapters/platforms';
+import { distinctFiles, postDate } from '../src/core/post-batch';
 import { isThreadsHost } from '../src/core/threads-extractor';
 import { isRedditHost } from '../src/core/reddit-extractor';
 import { requestReddit } from '../src/core/reddit-picker';
@@ -40,6 +43,7 @@ type PickedMedia = {
 type ZipRequest = Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD_ZIP' }>;
 type MuxRequest = Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD_MUX' }>;
 type DownloadRequest =
+  | Extract<RuntimeRequest, { type: 'QUEUE_POST' }>
   | ZipRequest
   | MuxRequest
   | Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD_AUDIO' }>
@@ -51,7 +55,22 @@ const minPickSize = 80;
 const onReddit = isRedditHost(location.hostname);
 const onThreads = isThreadsHost(location.hostname);
 const playbackSite = isBilibiliHost(location.hostname) || isDouyinHost(location.hostname);
-const genericSite = getRegisteredAdapters().find(adapter => adapter.matches(location.href))?.id === 'generic';
+const adapter = getRegisteredAdapters().find(adapter => adapter.matches(location.href));
+const site = socialSites.find(([, , domain]) => location.hostname === domain || location.hostname.endsWith('.' + domain));
+const genericSite = Boolean(site) || adapter?.id === 'generic';
+
+const postSelector = [site?.[3], 'article', '[role="article"]', 'shreddit-post', '[data-testid="tweet"]'].filter(Boolean).join(',');
+
+function postContext(element: Element) {
+  const root = element.closest(postSelector);
+  const meta = SHARED_PLATFORM_ADAPTERS.find(item => item.matches(location.href))?.extractMeta?.(location.href);
+  const scope = root ?? (meta?.postId ? document : element);
+  const author = scope.querySelector('[rel="author"], [itemprop="author"], [data-testid="User-Name"], .author-name, .display-name')?.textContent?.trim()
+    || meta?.author || (!root && document.querySelector<HTMLMetaElement>('meta[name="author"]')?.content) || undefined;
+  const date = postDate(root?.querySelector('time[datetime]')?.getAttribute('datetime')
+    ?? document.querySelector<HTMLMetaElement>('meta[property="article:published_time"]')?.content);
+  return { root, info: { author: author?.slice(0, 80), date, platform: meta?.platform ?? location.hostname.replace(/^www\./, '').split('.')[0] } };
+}
 const onX = isXHost(location.hostname);
 
 function formatSize(bytes?: number): string {
@@ -110,6 +129,7 @@ function* mediaOn(element: Element, minSize = 0): Generator<PickedMedia, void> {
       if (url) yield photo(url, (onX && tweetTitle(element)) || element.alt, deriveVariantLabel(dimensions(element)));
     }
   } else if (element instanceof HTMLVideoElement) {
+    if (element.mediaKeys) return;
     const poster = httpUrl(element.getAttribute('poster'));
     const preview = findVideoPreview(element);
     const duration = Number.isFinite(element.duration) && element.duration > 0 ? element.duration : undefined;
@@ -169,12 +189,12 @@ function describe(element: Element) {
   return [name, counts.filter(Boolean).join(', ')].filter(Boolean).join(' · ');
 }
 
-function quickRequest({ kind, title }: PickedMedia, url: string): DownloadRequest {
+function quickRequest({ kind, title }: PickedMedia, url: string): Extract<RuntimeRequest, { type: 'QUICK_DOWNLOAD' }> {
   return { type: 'QUICK_DOWNLOAD', url, kind, title, referrer: location.href };
 }
 
 function zipFilename(item: PickedMedia, url: string, index: number) {
-  const suffix = new URL(url).pathname.match(/\.[a-z0-9]{1,10}$/i)?.[0] ?? (item.kind === 'image' ? '.jpg' : '.mp4');
+  const suffix = new URL(url).pathname.match(/\.[a-z0-9]{1,10}$/i)?.[0] ?? (item.kind === 'image' ? '.jpg' : item.kind === 'audio' ? '.mp3' : '.mp4');
   const title = item.title.toLowerCase().endsWith(suffix.toLowerCase()) ? item.title : item.title + suffix;
   return sanitizeFilename(index + '-' + title);
 }
@@ -931,11 +951,31 @@ export default defineContentScript({
       header.append(node('strong', '', 'Picked media'), close);
       const list = node('div', 'list');
       card.append(header, list);
-      const entries = populateCard(list, element, download, tabId);
+      const { root, info } = postContext(element);
+      const picked = populateCard(list, element, (control, request) => {
+        download(control, 'referrer' in request ? { ...request, info } : request);
+      }, tabId);
+      const files: ZipRequest['entries'] = [];
+      if (root && !pickFullPlayer(element)) {
+        for (const child of root.querySelectorAll('img, video, audio')) {
+          if (child.closest(postSelector) !== root) continue;
+          if (child.closest('header, nav, [class*="avatar" i]')) continue;
+          const item = mediaOn(child, child === element ? 0 : minPickSize).next().value;
+          if (!item?.url || item.audioUrl || item.extractAudio || item.companionQuality) continue;
+          files.push({ url: item.url, kind: item.kind, filename: zipFilename(item, item.url, files.length + 1) });
+        }
+      }
+      const postMatches = !picked.length || files.some(file => picked.some(item => file.url === item.url));
+      const entries = distinctFiles(files.length && postMatches ? files : picked);
       if (entries.length >= 2) {
-        const zip = button('Download All (ZIP)', 'zip');
-        zip.onclick = () => void download(zip, { type: 'QUICK_DOWNLOAD_ZIP', entries });
+        const zip = button('Download All (ZIP) · ' + entries.length, 'zip');
+        zip.onclick = () => void download(zip, { type: 'QUICK_DOWNLOAD_ZIP', entries, info });
         card.append(zip);
+      }
+      if (entries.length) {
+        const queue = button('Queue post (' + entries.length + ')', 'zip');
+        queue.onclick = () => void download(queue, { type: 'QUEUE_POST', entries, info });
+        card.append(queue);
       }
       card.hidden = false;
       close.focus({ preventScroll: true });
@@ -1131,7 +1171,7 @@ export default defineContentScript({
       const item = mediaOn(target).next().value;
       if (!item) return hideHover();
       if (!item.url || onReddit || instagramTarget(target)) return openCard(target);
-      void download(quick, quickRequest(item, item.url));
+      void download(quick, { ...quickRequest(item, item.url), info: postContext(target).info });
     };
 
     function onMessage(message: RuntimeRequest, sender: chrome.runtime.MessageSender, reply: (response: { ok: boolean }) => void) {

@@ -13,6 +13,19 @@ import {
 } from "../src/config/build-target";
 
 const storePageHosts = [
+  "*://*.xiaohongshu.com/*",
+  "*://*.kuaishou.com/*",
+  "*://*.lemon8-app.com/*",
+  "*://*.bsky.app/*",
+  "*://*.tumblr.com/*",
+  "*://*.vimeo.com/*",
+  "*://*.dailymotion.com/*",
+  "*://*.weibo.com/*",
+  "*://*.flickr.com/*",
+  "*://*.behance.net/*",
+  "*://*.dribbble.com/*",
+  "*://*.mastodon.social/*",
+  "*://*.mastodon.online/*",
   "*://*.tiktok.com/*",
   "*://*.bilibili.com/*",
   "*://*.bilibili.tv/*",
@@ -49,6 +62,14 @@ const storePageHosts = [
 
 const storeHosts = [
   ...storePageHosts,
+  "*://*.xhscdn.com/*",
+  "*://*.kwimgs.com/*",
+  "*://*.kscdn.com/*",
+  "*://*.lemon8cdn.com/*",
+  "*://*.vimeocdn.com/*",
+  "*://*.dmcdn.net/*",
+  "*://*.sinaimg.cn/*",
+  "*://*.staticflickr.com/*",
   "*://*.fbcdn.net/*",
   "*://preview.redd.it/*",
   "*://*.cdninstagram.com/*",
