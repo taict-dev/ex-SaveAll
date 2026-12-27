@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { getRegisteredAdapters } from '../src/adapters/registry';
 import { SHARED_PLATFORM_ADAPTERS } from '../src/adapters/platforms';
-import { distinctFiles, postDate } from '../src/core/post-batch';
+import { distinctFiles, postDate, postFiles } from '../src/core/post-batch';
 import { getStorePageMatches } from '../src/config/build-target';
 
 it.each([
@@ -38,4 +38,19 @@ it('keeps distinct query strings and excludes streams and duplicates', () => {
 it('uses the local calendar day of publication', () => {
   expect(postDate('2024-02-29T01:00:00+07:00')).toBe('2024-02-29');
   expect(postDate('2025-02-29')).toBeUndefined();
+});
+
+const photo = (filename: string) => ({ url: 'https://example.org/' + filename, filename, kind: 'image' as const });
+
+it('does not substitute another image for a video without a direct source', () => {
+  expect(postFiles([], [photo('other.jpg')])).toEqual([]);
+  expect(postFiles([photo('clip.mpd')], [photo('other.jpg')])).toEqual([]);
+  expect(postFiles([photo('own.jpg')], [photo('other.jpg')])).toEqual([photo('own.jpg')]);
+});
+
+it('preserves all selected files when expanding a matching post', () => {
+  const large = photo('large.jpg');
+  const small = photo('small.jpg');
+  const extra = photo('extra.jpg');
+  expect(postFiles([large, small], [large, extra])).toEqual([large, small, extra]);
 });

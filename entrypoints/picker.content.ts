@@ -1,6 +1,6 @@
 import { socialSites } from '../src/adapters/social';
 import { SHARED_PLATFORM_ADAPTERS } from '../src/adapters/platforms';
-import { distinctFiles, postDate } from '../src/core/post-batch';
+import { postFiles, postDate } from '../src/core/post-batch';
 import { isThreadsHost } from '../src/core/threads-extractor';
 import { isRedditHost } from '../src/core/reddit-extractor';
 import { requestReddit } from '../src/core/reddit-picker';
@@ -64,11 +64,14 @@ const postSelector = [site?.[3], 'article', '[role="article"]', 'shreddit-post',
 function postContext(element: Element) {
   const root = element.closest(postSelector);
   const meta = SHARED_PLATFORM_ADAPTERS.find(item => item.matches(location.href))?.extractMeta?.(location.href);
-  const scope = root ?? (meta?.postId ? document : element);
-  const author = scope.querySelector('[rel="author"], [itemprop="author"], [data-testid="User-Name"], .author-name, .display-name')?.textContent?.trim()
-    || meta?.author || (!root && document.querySelector<HTMLMetaElement>('meta[name="author"]')?.content) || undefined;
-  const date = postDate(root?.querySelector('time[datetime]')?.getAttribute('datetime')
-    ?? document.querySelector<HTMLMetaElement>('meta[property="article:published_time"]')?.content);
+  const pagePost = !root && meta?.postId;
+  const scope = root ?? (pagePost ? document : element);
+  const own = (selector: string) => Array.from(scope.querySelectorAll(selector))
+    .find(node => node.closest(postSelector) === root);
+  const author = own('[rel="author"], [itemprop="author"], [data-testid="User-Name"], .author-name, .display-name')?.textContent?.trim()
+    || (pagePost ? meta.author || document.querySelector<HTMLMetaElement>('meta[name="author"]')?.content : undefined);
+  const date = postDate(own('time[datetime]')?.getAttribute('datetime')
+    ?? (pagePost ? document.querySelector<HTMLMetaElement>('meta[property="article:published_time"]')?.content : undefined));
   return { root, info: { author: author?.slice(0, 80), date, platform: meta?.platform ?? location.hostname.replace(/^www\./, '').split('.')[0] } };
 }
 const onX = isXHost(location.hostname);
@@ -965,8 +968,7 @@ export default defineContentScript({
           files.push({ url: item.url, kind: item.kind, filename: zipFilename(item, item.url, files.length + 1) });
         }
       }
-      const postMatches = !picked.length || files.some(file => picked.some(item => file.url === item.url));
-      const entries = distinctFiles(files.length && postMatches ? files : picked);
+      const entries = postFiles(picked, files);
       if (entries.length >= 2) {
         const zip = button('Download All (ZIP) · ' + entries.length, 'zip');
         zip.onclick = () => void download(zip, { type: 'QUICK_DOWNLOAD_ZIP', entries, info });

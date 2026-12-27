@@ -19,3 +19,10 @@ export function postDate(value?: string | null) {
   const date = value?.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
   if (date && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().startsWith(date)) return date;
 }
+
+export function postFiles(picked: PostEntry[], siblings: PostEntry[]) {
+  const selected = distinctFiles(picked);
+  const urls = new Set(selected.map(item => item.url));
+  if (!siblings.some(item => urls.has(item.url))) return selected;
+  return distinctFiles([...selected, ...siblings]);
+}
