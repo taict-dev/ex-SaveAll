@@ -1,6 +1,6 @@
 # Tính năng cốt lõi của Media Grabber v1
 
-> updated 2026-12-27 · 0.1.0
+> updated 2026-12-27 · 0.2.0
 
 **Người dùng chọn media ngay trong tab đang mở, xem chất lượng và dung lượng trước khi tải một tệp hoặc cả bộ thành ZIP.**
 [Định vị sản phẩm](../biz/positioning.md) xác định phạm vi tính năng của v1.
@@ -76,3 +76,11 @@ Trong chế độ Pick, chọn một ảnh hoặc video. SaveAll tìm bài gần
 - **File name** có tùy chọn nền tảng, tác giả, ngày đăng và tiêu đề. Thiếu tác giả thì dùng media, thiếu ngày đăng thì dùng ngày tải theo UTC.
 
 Các mốc trên dùng nguồn trực tiếp từ trang. Nội dung chưa tải vào DOM, luồng blob, trình phát nhúng khác nguồn và nội dung được bảo vệ có thể không có tệp để lưu. Chỉ tải nội dung bạn có quyền lưu.
+
+## Gallery và Studio (0.5.0)
+
+Từ popup, mở Gallery để xem tối đa 200 mục của tab nguồn. Ngôi sao đánh dấu biến thể có kích thước hình lớn nhất đã phát hiện, sau đó ưu tiên dung lượng. Dùng Check sizes để đo các tệp chưa rõ dung lượng. Đổi bộ lọc sẽ đặt lại lựa chọn. Downloads hiển thị tối đa 100 lượt của tiện ích trong 500 lượt gần đây nhất của trình duyệt. Chức năng tiếp tục phụ thuộc nguồn và trình duyệt. Cảnh báo trùng so sánh URL khi tải qua Gallery.
+
+Studio xử lý tệp cục bộ. Hỗ trợ xuất PNG, JPEG, WebP, AVIF, MP4 và M4A tùy codec của trình duyệt. Với video, chọn mốc bắt đầu để lưu ảnh hoặc chọn thêm mốc kết thúc để tạo GIF tối đa 10 giây, 10 khung/giây, cạnh dài tối đa 640 px. Giữ tab mở tới khi hoàn tất. Mẫu Smart folder áp dụng cho tải nhanh theo nền tảng, tác giả và ngày khi có thông tin.
+
+Các miền bổ sung dùng nguồn trực tiếp và bộ chọn vùng bài thử nghiệm. Amazon chỉ áp dụng cho amazon.com trong bản Store. Giao diện chính hỗ trợ tiếng Việt, Anh, Trung, Nhật và Hàn. Một số thông báo kỹ thuật và giao diện Pick trong trang còn dùng tiếng Anh.

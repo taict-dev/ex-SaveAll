@@ -4,6 +4,14 @@ Tệp này dùng định dạng Keep a Changelog và đánh số phiên bản th
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-27
+
+### Added
+
+- Gallery chọn nhiều tệp, lọc kích thước, định dạng, chất lượng, lịch sử tải và menu chuột phải.
+- Thử nghiệm 16 website mới, nâng danh sách lên 40 nền tảng.
+- Studio chuyển ảnh và video, xuất GIF và khung hình, thư mục theo tác giả và ngày. Thêm lựa chọn năm ngôn ngữ.
+
 ## [0.2.0] - 2026-12-27
 
 ### Fixed

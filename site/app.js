@@ -21,6 +21,7 @@ const dict = {
     f2_desc: 'Prefers Max-Res images and highest-bitrate video. Full build reads every available 8K, 4K, 2K, 1080p, 720p, 480p, and Audio M4A tier on YouTube.',
     f3_title: 'Local Video + Audio muxing',
     f3_desc: 'Merges separate video and audio streams into a playable MP4 right inside your browser. Zero relay servers.',
+    studio_note: 'Filter and select multiple files or check your download history. In Studio, convert images, export MP4 or M4A, make a GIF or save a video frame on your device.',
     plat_label: 'Supported sites',
     sites_note: 'Roadmap sites are experimental. Pick works with direct media on the page. Video playback alone does not guarantee a download. Some sites require sign-in. Only save content you have permission to download.',
     search_sites: 'Find a site',
@@ -82,6 +83,7 @@ const siteGroups = [
   ['', ['Facebook', 'Instagram', 'Threads', 'TikTok', 'X (Twitter)', 'Pinterest', 'Reddit', 'Douyin', 'Bilibili', 'Shopee', 'Lazada', 'YouTube']],
   ['0.2', ['Xiaohongshu (Rednote)', 'Kuaishou', 'Lemon8', 'Bluesky', 'Tumblr']],
   ['0.3', ['Vimeo', 'Dailymotion', 'Weibo', 'Flickr']],
+  ['0.4', ['Taobao', 'Tmall', '1688', 'AliExpress', 'Amazon', 'ArtStation', 'DeviantArt', 'Pixiv', 'Unsplash', 'Pexels', 'Pixabay', 'VK', 'Kwai', 'Imgur', 'Giphy', 'Tenor']],
   ['0.4', ['Behance', 'Dribbble', 'Mastodon (mastodon.social, mastodon.online)']],
 ];
 const siteList = document.getElementById('site-list');

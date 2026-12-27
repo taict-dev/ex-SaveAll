@@ -3,7 +3,7 @@ import type { PostEntry, PostInfo } from "../src/core/types";
 import { defineBackground } from "wxt/utils/define-background";
 import { handleFullRuntimeMessage } from "#full-adapters";
 import { getRegisteredAdapters } from "../src/adapters/registry";
-import { getStoreHostPermissions } from "../src/config/build-target";
+import { getStoreHostPermissions, getStorePageMatches } from "../src/config/build-target";
 import { DownloadManager } from "../src/core/download-manager";
 import { formatMediaFilename } from "../src/core/naming";
 import { extractOgImage } from "../src/core/search-image-extractor";
@@ -462,6 +462,7 @@ export default defineBackground(() => {
       tabId,
       mediaId: "quick-" + crypto.randomUUID(),
       variantId: "direct",
+      useFolders: true,
       url,
       filename,
       ...(request.referrer !== undefined && { referrer: request.referrer }),
@@ -616,6 +617,24 @@ export default defineBackground(() => {
       ? rewriteToMaxRes(entry.url).url : mediaSourceUrl(entry.url, entry.kind))) });
     return result;
   }
+
+  chrome.runtime.onInstalled.addListener(() => {
+    chrome.contextMenus.removeAll(() => {
+      chrome.contextMenus.create({
+        id: "saveall-direct", title: "SaveAll · Download", contexts: ["image", "video", "audio"],
+        documentUrlPatterns: __BUILD_TARGET__ === "store" ? getStorePageMatches() : ["http://*/*", "https://*/*"],
+        targetUrlPatterns: ["http://*/*", "https://*/*"],
+      });
+    });
+  });
+
+  chrome.contextMenus.onClicked.addListener((item, tab) => {
+    if (item.menuItemId !== "saveall-direct" || !item.srcUrl || !isPublicHttpUrl(item.srcUrl)) return;
+    const kind = item.mediaType;
+    if (kind !== "audio" && kind !== "video" && kind !== "image") return;
+    void quickDownload({ type: "QUICK_DOWNLOAD", kind, url: item.srcUrl, referrer: item.pageUrl }, tab?.id ?? -1)
+      .catch(error => console.warn("SaveAll download failed", error.message));
+  });
 
   console.info("[SaveAll] Service worker initialized", __BUILD_TARGET__);
   recoverJobs();

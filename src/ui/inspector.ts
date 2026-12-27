@@ -1,3 +1,4 @@
+import { localize } from "./languages";
 import { batchKey } from "../core/post-batch";
 import type { RuntimeRequest } from "../core/types";
 import "./inspector.css";
@@ -6,6 +7,7 @@ const SITE_URL = "https://saveall.taict.dev";
 const NAMING_KEY = "saveall_naming_template";
 const NAMING_PRESETS: readonly [string, string][] = [
   ["", "Default (title only)"],
+  ["{platform}/{author}/{date}/{title}", "Smart folder · Site / Author / Date"],
   ["{platform}_{author}_{date}_{title}", "Platform · Author · Date · Title"],
   ["{platform}_{date}_{title}", "{platform}_{date}_{title}"],
   ["{platform}/{date}_{title}", "{platform}/{date}_{title}"],
@@ -106,7 +108,10 @@ export function mountInspector(root: HTMLElement, mode: "popup" | "sidepanel"): 
   chrome.storage.session.onChanged.addListener(changes => {
     if (changes[batchKey]) updateCount(changes[batchKey].newValue);
   });
-  hero.append(hint, pick, queue, shortcutCard, namingRow, notice);
+  const studio = button("Gallery · Downloads · Studio", () => {
+    void chrome.tabs.create({ url: chrome.runtime.getURL("studio.html") + "?tab=" + tabId });
+  }, "pick");
+  hero.append(hint, pick, studio, queue, shortcutCard, namingRow, notice);
 
   const footer = element("footer", "footer");
   const guide = element("a", "site-link", "saveall.taict.dev");
@@ -117,6 +122,10 @@ export function mountInspector(root: HTMLElement, mode: "popup" | "sidepanel"): 
 
   root.classList.add("inspector", mode);
   root.replaceChildren(header, hero, footer);
+  const locale = element("select", "naming-select");
+  locale.setAttribute("aria-label", "Language");
+  header.append(locale);
+  void localize(root, locale);
 
   function showNotice(message: string): void {
     notice.textContent = message;

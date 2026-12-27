@@ -3,6 +3,22 @@ import { join, posix } from 'node:path';
 
 const directory = process.argv[2] ?? '.output/store-mv3';
 const ALLOWED_STORE_PAGE_HOSTS = new Set([
+  '*://*.taobao.com/*',
+  '*://*.tmall.com/*',
+  '*://*.1688.com/*',
+  '*://*.aliexpress.com/*',
+  '*://*.amazon.com/*',
+  '*://*.artstation.com/*',
+  '*://*.deviantart.com/*',
+  '*://*.pixiv.net/*',
+  '*://*.unsplash.com/*',
+  '*://*.pexels.com/*',
+  '*://*.pixabay.com/*',
+  '*://*.vk.com/*',
+  '*://*.kwai.com/*',
+  '*://*.imgur.com/*',
+  '*://*.giphy.com/*',
+  '*://*.tenor.com/*',
   '*://*.rednote.com/*',
   '*://*.xiaohongshu.com/*',
   '*://*.kuaishou.com/*',
@@ -52,6 +68,14 @@ const ALLOWED_STORE_PAGE_HOSTS = new Set([
 ]);
 const ALLOWED_STORE_HOSTS = new Set([
   ...ALLOWED_STORE_PAGE_HOSTS,
+  '*://*.aliexpress-media.com/*',
+  '*://*.media-amazon.com/*',
+  '*://*.ssl-images-amazon.com/*',
+  '*://*.wixmp.com/*',
+  '*://*.pximg.net/*',
+  '*://*.userapi.com/*',
+  '*://*.vkuser.net/*',
+  '*://*.kwai.net/*',
   '*://*.xhscdn.com/*',
   '*://*.kwimgs.com/*',
   '*://*.kscdn.com/*',

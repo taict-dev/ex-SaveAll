@@ -5,6 +5,22 @@ import { distinctFiles, postDate, postFiles } from '../src/core/post-batch';
 import { getStorePageMatches } from '../src/config/build-target';
 
 it.each([
+  ['taobao.com/123', 'taobao'],
+  ['tmall.com/123', 'tmall'],
+  ['1688.com/123', '1688'],
+  ['aliexpress.com/123', 'aliexpress'],
+  ['amazon.com/123', 'amazon'],
+  ['artstation.com/123', 'artstation'],
+  ['deviantart.com/123', 'deviantart'],
+  ['pixiv.net/123', 'pixiv'],
+  ['unsplash.com/123', 'unsplash'],
+  ['pexels.com/123', 'pexels'],
+  ['pixabay.com/123', 'pixabay'],
+  ['vk.com/123', 'vk'],
+  ['kwai.com/123', 'kwai'],
+  ['imgur.com/123', 'imgur'],
+  ['giphy.com/123', 'giphy'],
+  ['tenor.com/123', 'tenor'],
   ['rednote.com/explore/123', 'xiaohongshu'],
   ['xiaohongshu.com/explore/123', 'xiaohongshu'],
   ['kuaishou.com/short-video/123', 'kuaishou'],
