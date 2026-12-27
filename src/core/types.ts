@@ -96,7 +96,21 @@ export type OffscreenRequest =
   | { target: 'offscreen'; type: 'REVOKE_BLOB'; jobId: string }
   | { target: 'offscreen'; type: 'LIST_BLOBS' };
 
+export interface PostEntry {
+  url: string;
+  filename: string;
+  kind: MediaKind;
+}
+
+export interface PostInfo {
+  author?: string;
+  date?: string;
+  platform?: string;
+}
+
 export type RuntimeRequest =
+  | { type: 'QUEUE_POST'; entries: PostEntry[]; info: PostInfo }
+  | { type: 'SAVE_QUEUE' | 'CLEAR_QUEUE' }
   | { type: 'MEDIA_DISCOVERED'; documentUrl: string; candidates: RawMediaCandidate[] }
   | { type: 'RESCAN_TAB' }
   | { type: 'START_PICKER' }
@@ -105,13 +119,13 @@ export type RuntimeRequest =
   | { type: 'PROBE_MEDIA_SIZE'; url: string }
   | { type: 'PROBE_OG_IMAGE'; pageUrl: string }
   | { type: 'CLEAR_TAB_MEDIA'; tabId: number }
-  | { type: 'QUICK_DOWNLOAD'; url: string; kind: MediaKind; title?: string; referrer?: string }
-  | { type: 'QUICK_DOWNLOAD_MUX'; videoUrl: string; audioUrl: string; title?: string; referrer?: string }
-  | { type: 'QUICK_DOWNLOAD_AUDIO'; videoUrl: string; title?: string; referrer?: string }
-  | { type: 'QUICK_CONVERT_IMAGE'; url: string; format: 'png' | 'jpeg'; title?: string; referrer?: string }
+  | { type: 'QUICK_DOWNLOAD'; url: string; kind: MediaKind; title?: string; referrer?: string; info?: PostInfo }
+  | { type: 'QUICK_DOWNLOAD_MUX'; videoUrl: string; audioUrl: string; title?: string; referrer?: string; info?: PostInfo }
+  | { type: 'QUICK_DOWNLOAD_AUDIO'; videoUrl: string; title?: string; referrer?: string; info?: PostInfo }
+  | { type: 'QUICK_CONVERT_IMAGE'; url: string; format: 'png' | 'jpeg'; title?: string; referrer?: string; info?: PostInfo }
   | { type: 'DOWNLOAD_PROGRESS'; jobId: string; stage: 'downloading' | 'muxing' | 'extracting' | 'done'; percent?: number }
   | { type: 'OFFSCREEN_PROGRESS'; jobId: string; stage: 'downloading' | 'muxing' | 'extracting' | 'done'; percent?: number }
-  | { type: 'QUICK_DOWNLOAD_ZIP'; entries: Array<{ url: string; filename: string; kind: MediaKind }>; convert?: ImageConvertOptions }
+  | { type: 'QUICK_DOWNLOAD_ZIP'; entries: PostEntry[]; convert?: ImageConvertOptions; info?: PostInfo }
   | { type: 'START_DOWNLOAD'; tabId: number; mediaId: string; variantId: string; filename?: string; referrer?: string }
   | { type: 'CONVERT_AND_DOWNLOAD_IMAGE'; tabId: number; mediaId: string; variantId: string; options: ImageConvertOptions; filename?: string }
   | { type: 'DOWNLOAD_BATCH_ZIP'; tabId: number; mediaIds: string[]; template?: string; convert?: ImageConvertOptions }

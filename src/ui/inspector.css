@@ -206,3 +206,14 @@ kbd {
 .site-link:hover {
   text-decoration: underline;
 }
+
+.queue:not([hidden]) { display: flex; gap: 8px; }
+.queue-clear {
+  border: 1px solid currentColor;
+  border-radius: 10px;
+  padding: 0 12px;
+  font: inherit;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}

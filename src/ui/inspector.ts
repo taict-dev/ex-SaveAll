@@ -1,3 +1,4 @@
+import { batchKey } from "../core/post-batch";
 import type { RuntimeRequest } from "../core/types";
 import "./inspector.css";
 
@@ -5,6 +6,7 @@ const SITE_URL = "https://saveall.taict.dev";
 const NAMING_KEY = "saveall_naming_template";
 const NAMING_PRESETS: readonly [string, string][] = [
   ["", "Default (title only)"],
+  ["{platform}_{author}_{date}_{title}", "Platform · Author · Date · Title"],
   ["{platform}_{date}_{title}", "{platform}_{date}_{title}"],
   ["{platform}/{date}_{title}", "{platform}/{date}_{title}"],
   ["{date}_{title}", "{date}_{title}"],
@@ -79,7 +81,32 @@ export function mountInspector(root: HTMLElement, mode: "popup" | "sidepanel"): 
   notice.setAttribute("role", "alert");
   notice.hidden = true;
 
-  hero.append(hint, pick, shortcutCard, namingRow, notice);
+  const queue = element("div", "queue");
+  const save = button("Download queue", () => void runQueue("SAVE_QUEUE"), "pick");
+  const clear = button("Clear", () => void runQueue("CLEAR_QUEUE"), "queue-clear");
+  queue.append(save, clear);
+  queue.hidden = true;
+  function updateCount(value: unknown) {
+    const count = Array.isArray(value) ? value.length : 0;
+    queue.hidden = !count;
+    save.textContent = "Download ZIP (" + count + ")";
+  }
+  async function runQueue(type: "SAVE_QUEUE" | "CLEAR_QUEUE") {
+    save.disabled = clear.disabled = true;
+    try {
+      const response = await chrome.runtime.sendMessage({ type } satisfies RuntimeRequest);
+      showNotice(response.error || response.message);
+    } catch {
+      showNotice("Could not update the queue. Reopen SaveAll.");
+    } finally {
+      save.disabled = clear.disabled = false;
+    }
+  }
+  void chrome.storage.session.get(batchKey).then(data => updateCount(data[batchKey]));
+  chrome.storage.session.onChanged.addListener(changes => {
+    if (changes[batchKey]) updateCount(changes[batchKey].newValue);
+  });
+  hero.append(hint, pick, queue, shortcutCard, namingRow, notice);
 
   const footer = element("footer", "footer");
   const guide = element("a", "site-link", "saveall.taict.dev");

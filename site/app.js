@@ -21,7 +21,12 @@ const dict = {
     f2_desc: 'Prefers Max-Res images and highest-bitrate video. Full build reads every available 8K, 4K, 2K, 1080p, 720p, 480p, and Audio M4A tier on YouTube.',
     f3_title: 'Local Video + Audio muxing',
     f3_desc: 'Merges separate video and audio streams into a playable MP4 right inside your browser. Zero relay servers.',
-    plat_label: 'Supported platforms:',
+    plat_label: 'Supported sites',
+    sites_note: 'Roadmap sites are experimental. Pick works with direct media on the page. Video playback alone does not guarantee a download. Some sites require sign-in. Only save content you have permission to download.',
+    search_sites: 'Find a site',
+    edition: 'Edition',
+    all_sites: 'All',
+    no_sites: 'No matching sites.',
     cmp_heading: 'Store vs Full build',
     cmp_col_feat: 'Feature',
     cmp_r1: 'Pick media + Ctrl × 2 shortcut',
@@ -72,3 +77,33 @@ document.querySelectorAll('.copy-btn').forEach((btn) => {
     }
   });
 });
+
+const siteGroups = [
+  ['', ['Facebook', 'Instagram', 'Threads', 'TikTok', 'X (Twitter)', 'Pinterest', 'Reddit', 'Douyin', 'Bilibili', 'Shopee', 'Lazada', 'YouTube']],
+  ['0.2', ['Xiaohongshu (Rednote)', 'Kuaishou', 'Lemon8', 'Bluesky', 'Tumblr']],
+  ['0.3', ['Vimeo', 'Dailymotion', 'Weibo', 'Flickr']],
+  ['0.4', ['Behance', 'Dribbble', 'Mastodon (mastodon.social, mastodon.online)']],
+];
+const siteList = document.getElementById('site-list');
+const search = document.getElementById('site-search');
+const edition = document.getElementById('edition');
+
+function renderSites() {
+  const term = search.value.trim().toLowerCase();
+  siteList.replaceChildren();
+  for (const [version, names] of siteGroups) {
+    for (const name of names) {
+      const fullOnly = name === 'YouTube';
+      if (fullOnly && edition.value === 'Store') continue;
+      if (!name.toLowerCase().includes(term)) continue;
+      const li = document.createElement('li');
+      li.className = fullOnly ? 'chip chip-full' : 'chip';
+      li.textContent = [name, fullOnly ? 'Full' : 'Store + Full', version].filter(Boolean).join(' · ');
+      siteList.append(li);
+    }
+  }
+  document.getElementById('no-sites').hidden = Boolean(siteList.childElementCount);
+}
+search.addEventListener('input', renderSites);
+edition.addEventListener('change', renderSites);
+renderSites();

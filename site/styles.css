@@ -437,3 +437,16 @@ pre {
   .hero { padding: 48px 0 40px; }
   .nav-links a { display: none; }
 }
+
+#sites { margin-top: 40px; }
+#sites p { color: var(--muted); }
+#sites input, #sites select {
+  max-width: 100%;
+  font: inherit;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 8px;
+}
+#site-list { padding: 0; list-style: none; }

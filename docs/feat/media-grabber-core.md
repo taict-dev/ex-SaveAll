@@ -1,6 +1,6 @@
 # Tính năng cốt lõi của Media Grabber v1
 
-> updated 2026-12-25 · 1c9cead
+> updated 2026-12-27 · 0.1.0
 
 **Người dùng chọn media ngay trong tab đang mở, xem chất lượng và dung lượng trước khi tải một tệp hoặc cả bộ thành ZIP.**
 [Định vị sản phẩm](../biz/positioning.md) xác định phạm vi tính năng của v1.
@@ -59,3 +59,20 @@ Trình tải đánh số từ 1 theo thứ tự trên trang và đệm số 0 �
 
 Generic nhận diện media từ DOM và lưu lượng mạng, còn adapter từng nền tảng bổ sung liên kết gốc, thứ tự carousel và thông tin tác giả khi có.
 [Kiến trúc v1](../arch/overview.md) mô tả cách tách adapter và quyền truy cập giữa hai bản phát hành.
+
+## Tải theo bài đăng (thử nghiệm)
+
+| Mốc | Nền tảng |
+| --- | --- |
+| 0.2.0 | Xiaohongshu (Rednote), Kuaishou, Lemon8, Bluesky, Tumblr |
+| 0.3.0 | Vimeo, Dailymotion, Weibo, Flickr |
+| 0.4.0 | Behance, Dribbble, Mastodon (mastodon.social và mastodon.online) |
+
+Trong chế độ Pick, chọn một ảnh hoặc video. SaveAll tìm bài gần nhất theo phần tử article hoặc vùng bài đăng riêng của website. Khi nhận diện được bài, SaveAll gom các tệp trực tiếp đã hiển thị trong bài và bỏ qua bài lồng, ảnh đại diện có đánh dấu và luồng phát thích ứng. Nếu không tìm thấy vùng bài, SaveAll dùng vùng đã chọn. Đại diện từng website và cách nhận diện URL được khai báo trong src/adapters/social.ts.
+
+- **Download All (ZIP)** xuất từ hai tệp trở lên. Số bên cạnh nút là số tệp nhận diện được.
+- **Queue post** thêm các tệp vào hàng đợi chung giữa các tab, tối đa 100 tệp mỗi phiên. Mở popup để tải ZIP hoặc xóa hàng đợi. Tệp chưa lấy được vẫn ở trong hàng đợi nếu quá trình tạo ZIP thất bại một phần.
+- **Chống trùng** so sánh URL bỏ phần sau dấu #, giữ nguyên query. Hai URL khác nhau có thể trỏ tới cùng nội dung. Không lưu lịch sử chống trùng sau phiên.
+- **File name** có tùy chọn nền tảng, tác giả, ngày đăng và tiêu đề. Thiếu tác giả thì dùng media, thiếu ngày đăng thì dùng ngày tải theo UTC.
+
+Các mốc trên dùng nguồn trực tiếp từ trang. Nội dung chưa tải vào DOM, luồng blob, trình phát nhúng khác nguồn và nội dung được bảo vệ có thể không có tệp để lưu. Chỉ tải nội dung bạn có quyền lưu.
