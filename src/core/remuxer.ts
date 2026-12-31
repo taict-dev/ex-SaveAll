@@ -20,6 +20,40 @@ export interface RemuxResult {
   mimeType: 'video/mp4' | 'video/mp2t' | 'audio/mp4';
 }
 
+function createTransmuxer() {
+  // One timeline and one MP4 initialization segment for the entire playlist.
+  const mux = new muxjs.mp4.Transmuxer({ keepOriginalTimestamps: false });
+  let initialized = false;
+  const output: Uint8Array[] = [];
+  mux.on('data', ({ initSegment, data }) => {
+    if (!data.byteLength) return;
+    if (!initialized) output.push(initSegment);
+    initialized = true;
+    output.push(data);
+  });
+  return (bytes: Uint8Array) => {
+    mux.push(bytes);
+    mux.flush();
+    return output.splice(0);
+  };
+}
+
+export async function* remuxHlsSegments(input: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {
+  let format: StreamContainerFormat | undefined;
+  let transmux: ReturnType<typeof createTransmuxer> | undefined;
+  for await (const bytes of input) {
+    format ??= detectStreamFormat(bytes);
+    if (format !== 'ts') {
+      yield bytes;
+      continue;
+    }
+    transmux ??= createTransmuxer();
+    const parts = transmux(bytes);
+    if (!parts.length) throw new Error('Cannot convert this MPEG-TS segment to MP4.');
+    yield* parts;
+  }
+}
+
 export function remuxToMp4(input: Uint8Array, options?: { audioOnly?: boolean }): RemuxResult {
   const format = detectStreamFormat(input);
   const mimeType = options?.audioOnly ? 'audio/mp4' : 'video/mp4';
@@ -29,16 +63,7 @@ export function remuxToMp4(input: Uint8Array, options?: { audioOnly?: boolean })
   if (format !== 'ts') return fallback;
 
   try {
-    const transmuxer = new muxjs.mp4.Transmuxer({ keepOriginalTimestamps: false });
-    const chunks: Uint8Array[] = [];
-    transmuxer.on('data', ({ initSegment, data }) => {
-      if (!data.byteLength) return;
-      if (!chunks.length) chunks.push(initSegment);
-      chunks.push(data);
-    });
-    transmuxer.push(input);
-    transmuxer.flush();
-
+    const chunks = createTransmuxer()(input);
     if (!chunks[0]?.byteLength) return fallback;
     return { bytes: concatUint8Arrays(chunks), remuxed: true, mimeType };
   } catch {

@@ -1,26 +1,28 @@
 import { parseDashManifest, type DashManifest, type DashTrack } from "../../src/core/dash-parser";
-import { extractAudioTrackMp4, muxVideoAndAudioMp4 } from "../../src/core/fmp4-muxer";
+import { extractAudioTrackMp4, muxFragmentedTracks, muxVideoAndAudioMp4 } from "../../src/core/fmp4-muxer";
 import { parseHlsPlaylist, type HlsAudioTrack, type HlsPlaylist, type HlsSegment, type HlsVariant } from "../../src/core/hls-parser";
 import { classifyMediaKind } from "../../src/core/media-resolver";
 import { formatZipEntryName } from "../../src/core/naming";
-import { remuxToMp4, type RemuxResult } from "../../src/core/remuxer";
-import { concatUint8Arrays, downloadAndAssembleSegments, type DownloadSegmentsOptions, UNSUPPORTED_PROTECTED_STREAM_MESSAGE } from "../../src/core/stream-downloader";
+import { remuxHlsSegments } from "../../src/core/remuxer";
+import { concatUint8Arrays, downloadSegments, type DownloadSegmentsOptions, UNSUPPORTED_PROTECTED_STREAM_MESSAGE } from "../../src/core/stream-downloader";
 import type { ImageConvertOptions, OffscreenRequest, ZipJobEntry } from "../../src/core/types";
 import { buildZip } from "../../src/core/zip-builder";
+import { writeStreamFile } from "./stream-file";
 
-const blobs = new Map<string, string>();
+const blobs = new Map<string, { url: string; remove?: () => Promise<void> }>();
 
-function revokeBlob(jobId: string): void {
-  const blobUrl = blobs.get(jobId);
-  if (!blobUrl) return;
-  URL.revokeObjectURL(blobUrl);
+async function revokeBlob(jobId: string): Promise<void> {
+  const entry = blobs.get(jobId);
+  if (!entry) return;
+  URL.revokeObjectURL(entry.url);
   blobs.delete(jobId);
+  await entry.remove?.();
 }
 
-function storeBlob(jobId: string, blob: Blob) {
+function storeBlob(jobId: string, blob: Blob, remove?: () => Promise<void>) {
   const blobUrl = URL.createObjectURL(blob);
-  revokeBlob(jobId);
-  blobs.set(jobId, blobUrl);
+  void revokeBlob(jobId).catch(console.error);
+  blobs.set(jobId, { url: blobUrl, remove });
   return { ok: true, blobUrl, sizeBytes: blob.size };
 }
 
@@ -108,16 +110,16 @@ function streamPart(data: Uint8Array): BlobPart {
   return data.slice();
 }
 
-async function storeStream(jobId: string, tracks: DownloadSegmentsOptions[], output: string | ((assembled: Uint8Array) => RemuxResult)) {
+async function storeStream(jobId: string, tracks: AsyncGenerator<Uint8Array>[], mimeType: string) {
   if (!tracks.length) throw new Error("No playable stream segments were found.");
-  const parts: Uint8Array[] = [];
-  for (const options of tracks) {
-    parts.push(await downloadAndAssembleSegments(options));
+  const chunks = tracks.length === 1 ? tracks[0] : muxFragmentedTracks(tracks[0], tracks[1]);
+  const file = await writeStreamFile(chunks, mimeType);
+  try {
+    return { ...storeBlob(jobId, file.blob, file.remove), mimeType };
+  } catch (error) {
+    await file.remove();
+    throw error;
   }
-  const assembled = parts.length === 1 ? parts[0] : concatUint8Arrays(parts);
-  const { bytes, mimeType } = typeof output === "string" ? { bytes: assembled, mimeType: output } : output(assembled);
-  const blob = new Blob([streamPart(bytes)], { type: mimeType });
-  return { ...storeBlob(jobId, blob), mimeType };
 }
 
 function hlsSegmentOptions(segments: readonly HlsSegment[]): DownloadSegmentsOptions {
@@ -154,7 +156,8 @@ async function downloadHlsStream(message: Extract<OffscreenRequest, { type: "DOW
     if (media.kind !== "media" || !media.segments.length) throw new Error("The playlist contains no playable segments.");
     tracks.push(hlsSegmentOptions(media.segments));
   }
-  return storeStream(message.jobId, tracks, (assembled) => remuxToMp4(assembled, { audioOnly: message.audioOnly }));
+  const streams = tracks.map(track => remuxHlsSegments(downloadSegments(track)));
+  return storeStream(message.jobId, streams, message.audioOnly ? "audio/mp4" : "video/mp4");
 }
 
 function selectDashTrack(manifest: DashManifest, kind: DashTrack["kind"], id?: string): DashTrack | undefined {
@@ -170,12 +173,16 @@ async function downloadDashStream(message: Extract<OffscreenRequest, { type: "DO
   if (manifest.hasProtectedContent) return protectedStream;
   const video = message.audioOnly ? undefined : selectDashTrack(manifest, "video", message.videoTrackId);
   const audio = selectDashTrack(manifest, "audio", message.audioTrackId);
-  const tracks: DownloadSegmentsOptions[] = [];
-  for (const track of [video, audio]) {
-    if (track) tracks.push({ urls: track.segmentUrls, initUrl: track.initUrl });
-  }
+  const tracks = [video, audio].filter((track): track is DashTrack => !!track)
+    .map(track => ({ urls: track.segmentUrls, initUrl: track.initUrl }));
   const mimeType = video ? video.mimeType || "video/mp4" : audio?.mimeType || "audio/mp4";
-  return storeStream(message.jobId, tracks, mimeType);
+  if (video && audio && tracks.every(track => !track.initUrl && track.urls.length === 1)) {
+    // A BaseURL can point to a complete progressive MP4 with absolute chunk offsets.
+    return muxVideoAndAudio({
+      ...message, type: "MUX_VIDEO_AUDIO", videoUrl: video.segmentUrls[0], audioUrl: audio.segmentUrls[0],
+    });
+  }
+  return storeStream(message.jobId, tracks.map(downloadSegments), mimeType);
 }
 
 function emitProgress(jobId: string, stage: "downloading" | "muxing" | "extracting" | "done", percent?: number): void {
@@ -264,7 +271,7 @@ async function handleRequest(message: OffscreenRequest) {
     case "EXTRACT_AUDIO":
       return extractAudio(message);
     case "REVOKE_BLOB":
-      revokeBlob(message.jobId);
+      await revokeBlob(message.jobId);
       return { ok: true };
     case "LIST_BLOBS":
       return { ok: true, jobIds: [...blobs.keys()] };

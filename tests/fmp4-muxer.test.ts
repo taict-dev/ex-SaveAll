@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { extractAudioTrackMp4, isIsoBmff, makeBox, muxVideoAndAudioMp4, parseBoxes } from '../src/core/fmp4-muxer';
+import { extractAudioTrackMp4, isIsoBmff, makeBox, muxFragmentedTracks, muxVideoAndAudioMp4, parseBoxes } from '../src/core/fmp4-muxer';
+import { downloadSegments } from '../src/core/stream-downloader';
 
 function u32(value: number): Uint8Array {
   const b = new Uint8Array(4);
@@ -156,6 +157,51 @@ describe('fmp4-muxer', () => {
       { seq: 1, trackId: 1 },
       { seq: 2, trackId: 2 },
     ]);
+  });
+
+  it('interleaves separate DASH tracks, retaining segment timing and the extra audio fragment', async () => {
+    function stream(timescale: number, payload: number, count: number) {
+      const bytes = makeFragmentedMp4(1, timescale, 4 * timescale, Uint8Array.of(payload));
+      const start = parseBoxes(bytes).find(box => box.type === 'moof')!.start;
+      const url = (data: Uint8Array) => 'data:video/mp4;base64,' + Buffer.from(data).toString('base64');
+      const urls = Array.from({ length: count }, (_, i) => {
+        const sidx = fullBox('sidx', 0, 0, join(u32(1), u32(timescale), u32(i * timescale),
+          u32(0), u32(1), u32(bytes.length - start), u32(timescale), u32(0)));
+        return url(join(sidx, bytes.subarray(start)));
+      });
+      return downloadSegments({ initUrl: url(bytes.subarray(0, start)), urls });
+    }
+
+    const parts: Uint8Array[] = [];
+    for await (const part of muxFragmentedTracks(stream(90000, 11, 2), stream(48000, 22, 3))) parts.push(part);
+    const output = join(...parts);
+    const boxes = parseBoxes(output);
+    expect(boxes.filter(box => box.type === 'ftyp')).toHaveLength(1);
+    const moovs = boxes.filter(box => box.type === 'moov');
+    expect(moovs).toHaveLength(1);
+    expect(parseBoxes(output, moovs[0].start + 8, moovs[0].end).filter(b => b.type === 'trak')).toHaveLength(2);
+    expect(boxes.filter(b => b.type === 'mdat').map(b => output[b.start + 8])).toEqual([11, 22, 11, 22, 22]);
+    const indexes = boxes.filter(b => b.type === 'sidx');
+    expect(indexes.map(b => readU32(output, b.start + 12))).toEqual([1, 2, 1, 2, 2]);
+    expect(indexes.map(b => readU32(output, b.start + 20))).toEqual([0, 0, 90000, 48000, 96000]);
+    const fragments = boxes.filter(b => b.type === 'moof');
+    expect(fragments.map(b => readU32(output, b.start + 20))).toEqual([1, 2, 3, 4, 5]);
+    expect(fragments.map(b => readU32(output, b.start + 44))).toEqual([1, 2, 1, 2, 2]);
+  });
+
+  it('rejects an audio track with no media instead of saving a silent video', async () => {
+    const bytes = makeFragmentedMp4(1, 1000, 4000, Uint8Array.of(42));
+    const start = parseBoxes(bytes).find(box => box.type === 'moof')!.start;
+    async function* track(withMedia: boolean) {
+      yield bytes.subarray(0, start);
+      if (withMedia) yield bytes.subarray(start);
+    }
+    const mux = async () => {
+      const output: Uint8Array[] = [];
+      for await (const part of muxFragmentedTracks(track(true), track(false))) output.push(part);
+      return output;
+    };
+    await expect(mux()).rejects.toThrow(/empty MP4 track/);
   });
 
   it('throws on invalid non-MP4 input', () => {

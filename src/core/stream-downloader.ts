@@ -56,7 +56,8 @@ export function concatUint8Arrays(chunks: Uint8Array[]): Uint8Array {
   return output;
 }
 
-export async function downloadAndAssembleSegments(options: DownloadSegmentsOptions): Promise<Uint8Array> {
+// Wait for the consumer before fetching the next window, even when the first URL is slow.
+export async function* downloadSegments(options: DownloadSegmentsOptions): AsyncGenerator<Uint8Array> {
   const { urls, initUrl, segmentKeys, keys = new Map<string, Uint8Array>(), concurrency = DEFAULT_CONCURRENCY, onProgress } = options;
   if (segmentKeys?.some(key => key.method === 'UNSUPPORTED')) {
     throw new Error(UNSUPPORTED_PROTECTED_STREAM_MESSAGE);
@@ -70,10 +71,7 @@ export async function downloadAndAssembleSegments(options: DownloadSegmentsOptio
   const { signal } = controller;
   const cancel = () => controller.abort(options.signal?.reason);
   const imports = new Map<string, Promise<CryptoKey>>();
-  const chunks: Uint8Array[] = [];
-  const firstMediaIndex = initUrl ? 1 : 0;
   const workers = Number.isFinite(concurrency) ? Math.max(1, Math.floor(concurrency)) : DEFAULT_CONCURRENCY;
-  let next = 0;
   let completed = 0;
 
   async function fetchBytes(url: string, isKey = false): Promise<Uint8Array> {
@@ -95,35 +93,43 @@ export async function downloadAndAssembleSegments(options: DownloadSegmentsOptio
     return key;
   }
 
-  async function downloadNext(): Promise<void> {
-    while (next < urls.length) {
-      const index = next++;
-      const info = segmentKeys?.[index];
-      let bytes = await fetchBytes(urls[index]);
-      if (info?.method === 'AES-128' && info.uri) {
-        const pending = imports.get(info.uri) ?? loadKey(info.uri);
-        imports.set(info.uri, pending);
-        const key = await pending;
-        signal.throwIfAborted();
-        bytes = await decryptWithKey(bytes, key, deriveHlsIv(info.ivHex, info.sequence));
-      }
+  async function download(index: number): Promise<Uint8Array> {
+    const info = segmentKeys?.[index];
+    let bytes = await fetchBytes(urls[index]);
+    if (info?.method === 'AES-128' && info.uri) {
+      const pending = imports.get(info.uri) ?? loadKey(info.uri);
+      imports.set(info.uri, pending);
+      const key = await pending;
       signal.throwIfAborted();
-      chunks[firstMediaIndex + index] = bytes;
-      onProgress?.(++completed, urls.length);
+      bytes = await decryptWithKey(bytes, key, deriveHlsIv(info.ivHex, info.sequence));
     }
+    signal.throwIfAborted();
+    onProgress?.(++completed, urls.length);
+    return bytes;
   }
 
   options.signal?.throwIfAborted();
   options.signal?.addEventListener('abort', cancel, { once: true });
   try {
-    if (initUrl) chunks.push(await fetchBytes(initUrl));
-    await Promise.all(Array.from({ length: Math.min(workers, urls.length) }, downloadNext));
-    signal.throwIfAborted();
-    return concatUint8Arrays(chunks);
+    if (initUrl) yield await fetchBytes(initUrl);
+    for (let start = 0; start < urls.length; start += workers) {
+      const length = Math.min(workers, urls.length - start);
+      const batch = await Promise.all(Array.from({ length }, (_, i) => download(start + i)));
+      for (const bytes of batch) {
+        signal.throwIfAborted();
+        yield bytes;
+      }
+    }
   } catch (error) {
     controller.abort(error);
     throw error;
   } finally {
     options.signal?.removeEventListener('abort', cancel);
   }
+}
+
+export async function downloadAndAssembleSegments(options: DownloadSegmentsOptions): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = [];
+  for await (const bytes of downloadSegments(options)) chunks.push(bytes);
+  return concatUint8Arrays(chunks);
 }

@@ -8,6 +8,7 @@ import {
   decryptAes128Segment,
   deriveHlsIv,
   downloadAndAssembleSegments,
+  downloadSegments,
   UNSUPPORTED_PROTECTED_STREAM_MESSAGE,
 } from '../src/core/stream-downloader'
 
@@ -168,6 +169,33 @@ describe('deriveHlsIv', () => {
 describe('stream downloader', () => {
   const keyBytes = new TextEncoder().encode('0123456789abcdef')
   const urls = ['https://media.example/first.ts', 'https://media.example/second.ts']
+
+  it('bounds downloads to one ordered window and stops when the writer closes', async () => {
+    const progress: number[] = []
+    const chunks = downloadSegments({
+      initUrl: 'data:,init',
+      urls: ['data:,A', 'data:,B', 'data:,C', 'data:,D', 'data:,E'],
+      concurrency: 2,
+      onProgress: n => progress.push(n),
+    })
+    const read = async () => new TextDecoder().decode((await chunks.next()).value)
+    expect(await read()).toBe('init')
+    expect(progress).toEqual([])
+    expect(await read()).toBe('A')
+    expect(await read()).toBe('B')
+    expect(progress).toEqual([1, 2])
+    expect(await read()).toBe('C')
+    await chunks.return(undefined)
+    expect(progress).toEqual([1, 2, 3, 4])
+  })
+
+  it('does not yield buffered segments after cancellation', async () => {
+    const controller = new AbortController()
+    const chunks = downloadSegments({ urls: ['data:,A', 'data:,B'], signal: controller.signal })
+    expect((await chunks.next()).done).toBe(false)
+    controller.abort()
+    await expect(chunks.next()).rejects.toMatchObject({ name: 'AbortError' })
+  })
 
   async function encrypt(plaintext: Uint8Array<ArrayBuffer>, iv: Uint8Array<ArrayBuffer>) {
     const key = await crypto.subtle.importKey('raw', keyBytes, 'AES-CBC', false, ['encrypt'])

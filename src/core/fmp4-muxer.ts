@@ -203,6 +203,13 @@ function extractFragments(bytes: Uint8Array, boxes: Mp4Box[], trackId: number): 
   for (let i = 0; i < boxes.length; i++) {
     const box = boxes[i];
     if (box.type !== 'moof') continue;
+    // FFmpeg uses the per-segment index to account for AAC priming at fragment boundaries.
+    const index = boxes[i - 1];
+    if (index?.type === 'sidx' && index.start + index.headerSize + 8 <= index.end) {
+      const sidx = bytes.slice(index.start, index.end);
+      writeU32(sidx, index.headerSize + 4, trackId);
+      fragments.push(sidx);
+    }
     const moof = bytes.slice(box.start, box.end);
     const [moofBox] = parseBoxes(moof);
     if (moofBox) {
@@ -218,14 +225,13 @@ function extractFragments(bytes: Uint8Array, boxes: Mp4Box[], trackId: number): 
       fragments.push(moof, bytes.subarray(next.start, next.end));
       i++;
     } else {
-      fragments.push(moof);
+      throw new Error('Cannot mux streams: missing media payload.');
     }
   }
   return fragments;
 }
 
-function renumberFragments(fragments: Uint8Array[]): void {
-  let seq = 1;
+function renumberFragments(fragments: Uint8Array[], seq = 1): number {
   for (const part of fragments) {
     const [box] = parseBoxes(part);
     if (box?.type !== 'moof') continue;
@@ -234,6 +240,7 @@ function renumberFragments(fragments: Uint8Array[]): void {
       writeU32(part, mfhd.start + mfhd.headerSize + 4, seq++);
     }
   }
+  return seq;
 }
 
 function buildCombinedMoov(
@@ -286,7 +293,7 @@ function findPrimaryMdat(bytes: Uint8Array, boxes: Mp4Box[]): Mp4Box | undefined
   return boxes.find((b) => b.type === 'mdat');
 }
 
-export function muxVideoAndAudioMp4(videoBytes: Uint8Array, audioBytes: Uint8Array): Uint8Array {
+function readMuxInputs(videoBytes: Uint8Array, audioBytes: Uint8Array) {
   const videoBoxes = parseBoxes(videoBytes);
   const audioBoxes = parseBoxes(audioBytes);
   const videoFtyp = videoBoxes.find((b) => b.type === 'ftyp');
@@ -303,6 +310,58 @@ export function muxVideoAndAudioMp4(videoBytes: Uint8Array, audioBytes: Uint8Arr
   }
 
   const ftypOut = videoBytes.subarray(videoFtyp.start, videoFtyp.end);
+  return { videoBoxes, audioBoxes, videoMoov, audioMoov, videoTrak, audioTrak, ftypOut };
+}
+
+async function* mediaFragments(init: Uint8Array, stream: AsyncGenerator<Uint8Array>, trackId: number) {
+  let parts = extractFragments(init, parseBoxes(init), trackId);
+  let written = parts.length > 0;
+  if (written) yield parts;
+  for await (const bytes of stream) {
+    parts = extractFragments(bytes, parseBoxes(bytes), trackId);
+    if (!parts.length) throw new Error('Cannot mux streams: missing MP4 fragments.');
+    yield parts;
+    written = true;
+  }
+  if (!written) throw new Error('Cannot mux streams: empty MP4 track.');
+}
+
+// Each input starts with an initialization segment and then self-contained moof/mdat pairs.
+export async function* muxFragmentedTracks(
+  video: AsyncGenerator<Uint8Array>,
+  audio: AsyncGenerator<Uint8Array>,
+): AsyncGenerator<Uint8Array> {
+  const tracks = [video, audio];
+  try {
+    const v = await video.next();
+    const a = await audio.next();
+    if (v.done || a.done) throw new Error('Cannot mux streams: missing initialization segment.');
+    const { videoMoov, audioMoov, videoTrak, audioTrak, ftypOut } = readMuxInputs(v.value, a.value);
+    if (hasChunkOffsets(v.value, videoTrak) || hasChunkOffsets(a.value, audioTrak)) {
+      throw new Error('Cannot mux streams: expected fragmented MP4 tracks.');
+    }
+    const { moovBytes } = buildCombinedMoov(v.value, videoMoov, videoTrak, a.value, audioMoov, audioTrak, true);
+    yield ftypOut;
+    yield moovBytes;
+    let sequence = 1;
+    const pending = new Set([mediaFragments(v.value, video, 1), mediaFragments(a.value, audio, 2)]);
+    while (pending.size) {
+      for (const track of pending) {
+        const next = await track.next();
+        if (next.done) pending.delete(track);
+        else {
+          sequence = renumberFragments(next.value, sequence);
+          yield* next.value;
+        }
+      }
+    }
+  } finally {
+    await Promise.all(tracks.map(track => track.return(undefined)));
+  }
+}
+
+export function muxVideoAndAudioMp4(videoBytes: Uint8Array, audioBytes: Uint8Array): Uint8Array {
+  const { videoBoxes, audioBoxes, videoMoov, audioMoov, videoTrak, audioTrak, ftypOut } = readMuxInputs(videoBytes, audioBytes);
   const isFragmented = videoBoxes.some((b) => b.type === 'moof') || audioBoxes.some((b) => b.type === 'moof');
 
   if (isFragmented && !hasChunkOffsets(videoBytes, videoTrak) && !hasChunkOffsets(audioBytes, audioTrak)) {
