@@ -4,6 +4,12 @@ Tệp này dùng định dạng Keep a Changelog và đánh số phiên bản th
 
 ## [Unreleased]
 
+### Fixed
+
+- Ghép đúng hình và tiếng khi tải DASH có hai track riêng.
+- Giảm lượng RAM khi ghép HLS bằng cách ghi từng nhóm phân đoạn vào tệp tạm trên máy.
+- Giữ danh sách Gallery khi trang báo đang tải lần nữa và quét lại khi URL trong cùng tài liệu thay đổi.
+
 ## [0.5.0] - 2026-12-27
 
 ### Added

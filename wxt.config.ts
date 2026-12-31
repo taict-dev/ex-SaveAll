@@ -41,7 +41,9 @@ export default defineConfig({
     content_security_policy: { extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },
     action: { default_icon: icons },
     name: isFullTarget(target) ? 'SaveAll (Full)' : 'SaveAll',
-    description: 'All-in-One Creator Media Grabber',
+    description: isFullTarget(target)
+      ? 'All-in-One Creator Media Grabber'
+      : 'Pick photos, videos and audio on supported sites. Save individual files or a ZIP and convert media locally in your browser.',
     ...(isFullTarget(target) ? { key: FULL_MANIFEST_KEY } : {}),
     permissions: isFullTarget(target)
       ? ['activeTab', 'contextMenus', 'storage', 'downloads', 'declarativeNetRequest', 'offscreen', 'sidePanel', 'webRequest', 'nativeMessaging']
