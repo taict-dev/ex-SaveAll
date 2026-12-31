@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import background from '../entrypoints/background'
 import { DownloadManager } from '../src/core/download-manager'
 import { classifyMediaKind, mergeCandidatesIntoState, parseContentLength, sanitizeFilename } from '../src/core/media-resolver'
-import type { RawMediaCandidate, TabMediaState } from '../src/core/types'
+import type { RawMediaCandidate, RuntimeRequest, TabMediaState } from '../src/core/types'
 
 const pageUrl = 'https://site.example/watch/1'
 const mediaUrl = 'https://cdn.example/video/clip.mp4'
@@ -189,7 +190,110 @@ function mockChrome() {
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
+})
+
+function startBackground() {
+  mockChrome()
+  vi.useFakeTimers()
+  const unused = { addListener() {} }
+  const onMessage = { addListener: vi.fn() }
+  const onUpdated = { addListener: vi.fn() }
+  const onHeadersReceived = { addListener: vi.fn() }
+  const sendMessage = vi.fn(async () => ({ ok: true }))
+  vi.stubGlobal('chrome', {
+    ...chrome,
+    downloads: { ...chrome.downloads, onChanged: unused },
+    contextMenus: { onClicked: unused },
+    runtime: {
+      ...chrome.runtime, onMessage, onInstalled: unused, onStartup: unused,
+      getContexts: async () => [], getURL: (path: string) => path, sendMessage: async () => {},
+    },
+    tabs: { onUpdated, onRemoved: unused, sendMessage },
+    webRequest: { onHeadersReceived },
+  })
+  background.main()
+  const message = onMessage.addListener.mock.calls[0][0]
+  const update = onUpdated.addListener.mock.calls[0][0]
+  const headers = onHeadersReceived.addListener.mock.calls[0][0]
+  function call(request: RuntimeRequest, sender = {}) {
+    return new Promise(resolve => message(request, sender, resolve))
+  }
+  function discover(documentId: string, documentUrl: string, url = mediaUrl, tabId = tab.tabId, frameId = 0) {
+    return call({ type: 'MEDIA_DISCOVERED', documentUrl, candidates: [{ ...clip, url }] },
+      { tab: { id: tabId, url: documentUrl }, frameId, documentId, documentLifecycle: 'active', url: pageUrl })
+  }
+  function state(tabId = tab.tabId) {
+    return call({ type: 'GET_TAB_STATE', tabId })
+  }
+  return { discover, state, headers, update, sendMessage }
+}
+
+describe('Gallery navigation', () => {
+  it.each(['?page=2', '#photos'])('rescans only the current route after a same-document load of %s', async suffix => {
+    const { discover, state, update, sendMessage } = startBackground()
+    const url = pageUrl + suffix
+    await discover('first', pageUrl)
+    await discover('other', pageUrl, mediaUrl, 8)
+    update(tab.tabId, { status: 'loading', url }, { url })
+    update(tab.tabId, { status: 'complete' }, { url })
+    expect(await state()).toMatchObject({ documentUrl: url, items: [] })
+    expect(sendMessage).toHaveBeenCalledExactlyOnceWith(tab.tabId, { type: 'RESCAN_TAB' }, { frameId: 0 })
+    expect(await discover('first', url, alternativeUrl)).toEqual({ ok: true })
+    expect(await discover('first', pageUrl)).toEqual({ ok: false })
+    expect(await state()).toMatchObject({ documentUrl: url, items: [{ documentUrl: url, variants: [{ url: alternativeUrl }] }] })
+    expect(await state(8)).toMatchObject({ documentUrl: pageUrl, items: [{ variants: [{ url: mediaUrl }] }] })
+  })
+
+  it.each([pageUrl, 'https://site.example/next'])('rejects stale messages before and after the new document loads at %s', async url => {
+    const { discover, state, update, headers } = startBackground()
+    await discover('old', pageUrl)
+    headers({ tabId: tab.tabId, type: 'main_frame', statusCode: 200, url })
+    update(tab.tabId, { status: 'loading', url: url === pageUrl ? undefined : url }, { url })
+    expect(await state()).toMatchObject({ documentUrl: url, items: [] })
+    expect(await discover('old', pageUrl)).toEqual({ ok: false })
+    expect(await discover('new', url, alternativeUrl)).toEqual({ ok: true })
+    expect(await discover('old', pageUrl)).toEqual({ ok: false })
+    headers({ tabId: tab.tabId, documentId: 'old', type: 'media', statusCode: 200, url: mediaUrl })
+    expect(await state()).toMatchObject({ documentUrl: url, items: [{ variants: [{ url: alternativeUrl }] }] })
+  })
+
+  it('keeps discoveries received between main-frame headers and the matching reload event', async () => {
+    const { discover, state, update, headers } = startBackground()
+    await discover('old', pageUrl)
+    headers({ tabId: tab.tabId, type: 'main_frame', statusCode: 200, url: pageUrl })
+    expect(await discover('new', pageUrl, alternativeUrl)).toEqual({ ok: true })
+    update(tab.tabId, { status: 'loading' }, { url: pageUrl })
+    expect(await state()).toMatchObject({ items: [{ variants: [{ url: alternativeUrl }] }] })
+  })
+
+  it('retains the active document on a second loading event with no URL or main-frame response', async () => {
+    const { discover, state, update, headers } = startBackground()
+    headers({ tabId: tab.tabId, type: 'main_frame', statusCode: 200, url: pageUrl })
+    update(tab.tabId, { status: 'loading', url: pageUrl }, { url: pageUrl })
+    await discover('first', pageUrl)
+    update(tab.tabId, { status: 'loading' }, { url: pageUrl })
+    expect(await discover('first', pageUrl, alternativeUrl)).toEqual({ ok: true })
+    expect(await state()).toMatchObject({ documentUrl: pageUrl, items: expect.arrayContaining([
+      expect.objectContaining({ variants: [expect.objectContaining({ url: mediaUrl })] }),
+    ]) })
+  })
+
+  it('accepts the restored top frame when back navigation has no main-frame response', async () => {
+    const { discover, state, update, headers } = startBackground()
+    const url = 'https://site.example/next'
+    await discover('first', pageUrl)
+    headers({ tabId: tab.tabId, type: 'main_frame', statusCode: 200, url, documentId: 'second' })
+    update(tab.tabId, { status: 'loading', url }, { url })
+    await discover('second', url, alternativeUrl)
+    update(tab.tabId, { status: 'loading', url: pageUrl }, { url: pageUrl })
+    update(tab.tabId, { status: 'complete' }, { url: pageUrl })
+    expect(await discover('subframe', pageUrl, alternativeUrl, tab.tabId, 1)).toEqual({ ok: false })
+    expect(await discover('first', pageUrl)).toEqual({ ok: true })
+    expect(await discover('second', url, alternativeUrl)).toEqual({ ok: false })
+    expect(await state()).toMatchObject({ documentUrl: pageUrl, items: [{ variants: [{ url: mediaUrl }] }] })
+  })
 })
 
 function getById<T>(entries: ReadonlyMap<number, T>, id: number | undefined): T {

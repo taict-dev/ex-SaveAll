@@ -157,7 +157,7 @@ export default defineBackground(() => {
   const tabs = new Map<number, TabMediaState>();
   const activeDocumentId = new Map<number, string>();
   const previousDocumentId = new Map<number, string>();
-  const pendingMainFrame = new Set<number>();
+  const pendingRescan = new Set<number>();
   const adapters = getRegisteredAdapters();
   const manager = new DownloadManager();
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -331,17 +331,13 @@ export default defineBackground(() => {
   }
 
   function resetDocument(tabId: number, url: string, documentId?: string): void {
+    pendingRescan.delete(tabId);
     const current = activeDocumentId.get(tabId);
     if (current && current !== documentId) previousDocumentId.set(tabId, current);
+    if (documentId === previousDocumentId.get(tabId)) previousDocumentId.delete(tabId);
     if (documentId) activeDocumentId.set(tabId, documentId);
     else activeDocumentId.delete(tabId);
     updateTab(tabId, emptyState(tabId, url));
-  }
-
-  function updateDocumentUrl(tabId: number, documentUrl: string): void {
-    const current = tabs.get(tabId);
-    if (current?.documentUrl === documentUrl) return;
-    updateTab(tabId, current ? { ...current, documentUrl } : emptyState(tabId, documentUrl));
   }
 
   function acceptDocument(tabId: number, documentId?: string): boolean {
@@ -350,7 +346,6 @@ export default defineBackground(() => {
     if (!documentId) return true;
     if (documentId === previousDocumentId.get(tabId)) return false;
     activeDocumentId.set(tabId, documentId);
-    previousDocumentId.delete(tabId);
     return true;
   }
 
@@ -648,17 +643,19 @@ export default defineBackground(() => {
     console.info("[SaveAll] Installation event", reason, __BUILD_TARGET__);
   });
 
-  chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     if (changeInfo.url === undefined && !changeInfo.status) return;
     void tabsReady.then(() => {
-      if (changeInfo.status === "complete") pendingMainFrame.delete(tabId);
-      if (changeInfo.status === "loading") {
-        const url = tabs.get(tabId)?.documentUrl ?? "";
-        // Main-frame headers can arrive before the matching loading event.
-        if (pendingMainFrame.delete(tabId) && (changeInfo.url ?? url) === url) return;
-        resetDocument(tabId, changeInfo.url ?? url);
-      } else if (changeInfo.url !== undefined) {
-        updateDocumentUrl(tabId, changeInfo.url);
+      const currentUrl = tabs.get(tabId)?.documentUrl;
+      const url = changeInfo.url ?? tab.url;
+      // Sites can emit "loading" again without a navigation. A main-frame
+      // response, not a status change, invalidates a same-URL document.
+      if (!url || url === currentUrl) return;
+      // History and fragment changes also emit "loading". Rebuild the list from the live DOM.
+      updateTab(tabId, emptyState(tabId, url));
+      if (currentUrl) {
+        pendingRescan.add(tabId);
+        void chrome.tabs.sendMessage(tabId, { type: "RESCAN_TAB" } satisfies RuntimeRequest, { frameId: 0 }).catch(() => {});
       }
     });
   });
@@ -667,7 +664,7 @@ export default defineBackground(() => {
     void tabsReady.then(() => {
       activeDocumentId.delete(tabId);
       previousDocumentId.delete(tabId);
-      pendingMainFrame.delete(tabId);
+      pendingRescan.delete(tabId);
       if (tabs.delete(tabId)) scheduleSave();
     });
   });
@@ -677,12 +674,8 @@ export default defineBackground(() => {
       if (tabId < 0 || statusCode >= 300) return undefined;
       void tabsReady.then(() => {
         if (type === "main_frame") {
-          if (documentId && documentId !== activeDocumentId.get(tabId)) {
-            resetDocument(tabId, url, documentId);
-            pendingMainFrame.add(tabId);
-          } else {
-            updateDocumentUrl(tabId, url);
-          }
+          // Navigation requests can omit documentId, including on a same-URL reload.
+          resetDocument(tabId, url, documentId);
         }
 
         const contentType = responseHeaders?.find((entry) => entry.name.toLowerCase() === "content-type")?.value;
@@ -732,6 +725,14 @@ export default defineBackground(() => {
         const tabId = sender.tab?.id;
         if (tabId === undefined || tabId < 0) return false;
         return respond(tabsReady.then(() => {
+          const url = tabs.get(tabId)?.documentUrl;
+          if (url && url !== request.documentUrl) return { ok: false };
+          // A cached page can return with its original document ID and no main-frame request.
+          if (pendingRescan.has(tabId) && sender.frameId === 0 && sender.documentLifecycle === "active"
+            && sender.tab?.url === request.documentUrl && sender.documentId) {
+            pendingRescan.delete(tabId);
+            if (sender.documentId !== activeDocumentId.get(tabId)) resetDocument(tabId, request.documentUrl, sender.documentId);
+          }
           const missingIdOnEmptyTab = !sender.documentId && !tabs.get(tabId)?.items.length;
           if (!missingIdOnEmptyTab && !acceptDocument(tabId, sender.documentId)) return { ok: false };
           mergeMedia(tabId, request.candidates, request.documentUrl);
