@@ -23,3 +23,11 @@ Chạy từ thư mục gốc của dự án.
 - `npm run typecheck` — kiểm tra kiểu dữ liệu.
 - `npm test` — chạy bộ kiểm thử của tiện ích.
 - `npm run verify:store` — kiểm tra bản `store` sau khi biên dịch.
+
+## Trang chính sách trên Cloudflare Pages
+
+Từ thư mục gốc, dùng `npx wrangler pages project list` để đối chiếu dự án trong [cấu hình Pages](../../site/wrangler.toml) với tên miền của [trang chính sách](https://saveall.taict.dev/privacy/). Nếu thiếu quyền ghi Pages, chủ tài khoản đăng nhập lại bằng `npx wrangler login` và duyệt quyền trong trình duyệt.
+
+- Dùng `npx wrangler pages deployment list --project-name=saveall --environment=production` để xác định bản đang chạy và lưu mã bản trước để có thể khôi phục.
+- Khi được phép cập nhật trang công khai, chạy `npx wrangler pages deploy ./site --project-name=saveall --branch=main`. Lệnh này đưa toàn bộ [trang tĩnh](../../site/) lên môi trường chính thức.
+- Mở trang chính sách trong trình duyệt và kiểm tra phần Network. [Quy tắc riêng cho trang chính sách](../../site/_headers) ngăn Cloudflare [tự chèn mã đo lường](https://developers.cloudflare.com/web-analytics/faq/). Trang chủ vẫn tải `beacon.min.js`. Chỉ kiểm tra mã HTTP có thể bỏ sót lỗi này.

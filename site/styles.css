@@ -412,6 +412,20 @@ pre {
   max-width: 72ch;
 }
 
+.policy-link {
+  display: inline-block;
+  margin-top: 12px;
+  color: var(--accent);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
+.policy { max-width: 76ch; padding: 24px 0 56px; overflow-wrap: anywhere; }
+.policy h2 { margin-top: 36px; }
+.policy h3 { margin: 28px 0 8px; }
+.policy li + li { margin-top: 8px; }
+.policy section { scroll-margin-top: 24px; }
+
 .footer {
   padding: 24px 0;
   color: var(--muted);

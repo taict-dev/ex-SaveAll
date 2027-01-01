@@ -2,3 +2,6 @@
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
+
+/privacy/
+  Cache-Control: public, no-transform, max-age=0, must-revalidate

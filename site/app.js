@@ -44,8 +44,9 @@ const dict = {
     install_full: 'Extract the Full ZIP. In chrome://extensions/ enable Developer mode and select the folder containing manifest.json with Load unpacked. For high resolution video, download <a href="https://github.com/taict-dev/ex-SaveAll/releases/latest/download/saveall-companion.zip">saveall-companion.zip</a> and extract it to a permanent location.',
     run_host: 'Open a new terminal in the parent folder of companion and run the command below. On Linux, first install Node.js 18+, yt-dlp and FFmpeg with your package manager.',
     setup_note: 'Reload SaveAll (Full) after setup. The script uses the fixed ID <code>pdgjpakapfkglkbmcagigepcdjhpoifi</code> automatically.',
-    priv_heading: 'Local-only privacy',
-    priv_desc: 'SaveAll processes everything locally inside your browser and computer. No accounts, no URLs sent to external servers, no telemetry, no ads.',
+    priv_heading: 'Privacy',
+    priv_desc: 'SaveAll processes files on your device. Your browser connects directly to the source site to retrieve media. When assembling audio or video, SaveAll may use a temporary file on your device. It removes the file when the download ends.',
+    priv_link: 'Read the Store edition privacy policy',
   },
 };
 
