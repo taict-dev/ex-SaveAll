@@ -1,126 +1,23 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, posix } from 'node:path';
+import { getStoreHostPermissions, getStorePageMatches } from '../src/config/build-target.ts';
 
 const directory = process.argv[2] ?? '.output/store-mv3';
-const ALLOWED_STORE_PAGE_HOSTS = new Set([
-  '*://*.taobao.com/*',
-  '*://*.tmall.com/*',
-  '*://*.1688.com/*',
-  '*://*.aliexpress.com/*',
-  '*://*.amazon.com/*',
-  '*://*.artstation.com/*',
-  '*://*.deviantart.com/*',
-  '*://*.pixiv.net/*',
-  '*://*.unsplash.com/*',
-  '*://*.pexels.com/*',
-  '*://*.pixabay.com/*',
-  '*://*.vk.ru/*',
-  '*://*.vk.com/*',
-  '*://*.kwai.com/*',
-  '*://*.imgur.com/*',
-  '*://*.giphy.com/*',
-  '*://*.tenor.com/*',
-  '*://*.rednote.com/*',
-  '*://*.xiaohongshu.com/*',
-  '*://*.kuaishou.com/*',
-  '*://*.lemon8-app.com/*',
-  '*://*.bsky.app/*',
-  '*://*.tumblr.com/*',
-  '*://*.vimeo.com/*',
-  '*://*.dailymotion.com/*',
-  '*://*.weibo.com/*',
-  '*://*.flickr.com/*',
-  '*://*.behance.net/*',
-  '*://*.dribbble.com/*',
-  '*://*.mastodon.social/*',
-  '*://*.mastodon.online/*',
-  '*://*.tiktok.com/*',
-  '*://*.bilibili.com/*',
-  '*://*.bilibili.tv/*',
-  '*://*.b23.tv/*',
-  '*://*.douyin.com/*',
-  '*://*.instagram.com/*',
-  '*://*.threads.net/*',
-  '*://*.threads.com/*',
-  '*://*.reddit.com/*',
-  '*://v.redd.it/*',
-  '*://i.redd.it/*',
-  '*://*.facebook.com/*',
-  '*://*.x.com/*',
-  '*://*.twitter.com/*',
-  '*://*.pinterest.com/*',
-  '*://*.shopee.vn/*',
-  '*://*.shopee.sg/*',
-  '*://*.shopee.tw/*',
-  '*://*.shopee.co.th/*',
-  '*://*.shopee.co.id/*',
-  '*://*.shopee.com.my/*',
-  '*://*.shopee.ph/*',
-  '*://*.shopee.com.br/*',
-  '*://*.shopee.com.mx/*',
-  '*://*.shopee.com.co/*',
-  '*://*.shopee.cl/*',
-  '*://*.lazada.vn/*',
-  '*://*.lazada.sg/*',
-  '*://*.lazada.co.th/*',
-  '*://*.lazada.co.id/*',
-  '*://*.lazada.com.my/*',
-  '*://*.lazada.com.ph/*',
-]);
-const ALLOWED_STORE_HOSTS = new Set([
-  ...ALLOWED_STORE_PAGE_HOSTS,
-  '*://*.aliexpress-media.com/*',
-  '*://*.media-amazon.com/*',
-  '*://*.ssl-images-amazon.com/*',
-  '*://*.wixmp.com/*',
-  '*://*.pximg.net/*',
-  '*://*.userapi.com/*',
-  '*://*.vkuser.net/*',
-  '*://*.kwai.net/*',
-  '*://*.xhscdn.com/*',
-  '*://*.kwimgs.com/*',
-  '*://*.kscdn.com/*',
-  '*://*.lemon8cdn.com/*',
-  '*://*.vimeocdn.com/*',
-  '*://*.dmcdn.net/*',
-  '*://*.sinaimg.cn/*',
-  '*://*.staticflickr.com/*',
-  '*://*.fbcdn.net/*',
-  '*://preview.redd.it/*',
-  '*://*.cdninstagram.com/*',
-  '*://*.twimg.com/*',
-  '*://*.pinimg.com/*',
-  '*://*.susercontent.com/*',
-  '*://*.shopeemobile.com/*',
-  '*://*.lazcdn.com/*',
-  '*://*.slatic.net/*',
-  '*://*.lazada.com/*',
-  '*://*.alicdn.com/*',
-  '*://*.tiktokcdn.com/*',
-  '*://*.tiktokcdn-us.com/*',
-  '*://*.byteoversea.com/*',
-  '*://*.bilivideo.com/*',
-  '*://*.bilivideo.cn/*',
-  '*://*.hdslb.com/*',
-  '*://*.akamaized.net/*',
-  '*://*.douyinvod.com/*',
-  '*://*.douyinpic.com/*',
-  '*://*.byteimg.com/*',
-]);
+const ALLOWED_STORE_PAGE_HOSTS = new Set(getStorePageMatches());
+const ALLOWED_STORE_HOSTS = new Set(getStoreHostPermissions());
+const ALLOWED_STORE_APIS = new Set(['contextMenus', 'storage', 'downloads', 'declarativeNetRequestWithHostAccess', 'offscreen', 'sidePanel', 'webRequest']);
 const forbidden = /youtube|youtu\.be|googlevideo|ytimg|ytInitialPlayerResponse|signatureCipher|saveall-player-(?:request|response)|nativeMessaging|com\.saveall\.ytdlp|yt-dlp|QUICK_DOWNLOAD_COMPANION/i;
 const textFile = /\.(?:[cm]?[jt]sx?|json|html?|css|txt|map|svg|xml)$/i;
-const apiPermission = /^(?:[a-zA-Z]\w*|downloads\.(?:open|ui)|identity\.email|system\.(?:cpu|display|memory|storage))$/;
 const bundleFiles = new Set();
 const errors = [];
 
-function checkPatterns(field, patterns, allowedHosts, allowApi = false) {
-  if (!Array.isArray(patterns) || (!allowApi && !patterns.length)) {
-    errors.push(`manifest.json ${field}: expected ${allowApi ? 'an array' : 'a non-empty array of store hosts'}`);
+function checkPatterns(field, patterns, allowed) {
+  if (!Array.isArray(patterns) || !patterns.length) {
+    errors.push(`manifest.json ${field}: expected a non-empty array`);
     return;
   }
   for (const [index, value] of patterns.entries()) {
-    if (allowedHosts.has(value)) continue;
-    if (allowApi && typeof value === 'string' && apiPermission.test(value) && !forbidden.test(value)) continue;
+    if (allowed.has(value)) continue;
     errors.push(`manifest.json ${field}[${index}]: ${value}`);
   }
 }
@@ -153,12 +50,12 @@ function checkManifest() {
   if (typeof manifest.name !== 'string' || !manifest.name.trim()) errors.push('manifest.json name must be non-empty');
   if (manifest.manifest_version !== 3) errors.push('manifest.json manifest_version must be 3');
   checkPatterns('host_permissions', manifest.host_permissions, ALLOWED_STORE_HOSTS);
-  const { optional_host_permissions = [] } = manifest;
-  if (!Array.isArray(optional_host_permissions) || optional_host_permissions.length) {
-    errors.push('manifest.json optional_host_permissions must be absent or empty');
-  }
-  for (const field of ['permissions', 'optional_permissions']) {
-    if (manifest[field] !== undefined) checkPatterns(field, manifest[field], ALLOWED_STORE_PAGE_HOSTS, true);
+  checkPatterns('permissions', manifest.permissions, ALLOWED_STORE_APIS);
+  for (const field of ['optional_host_permissions', 'optional_permissions']) {
+    const values = manifest[field];
+    if (values !== undefined && (!Array.isArray(values) || values.length)) {
+      errors.push(`manifest.json ${field} must be absent or empty`);
+    }
   }
 
   checkFile('side_panel.default_path', manifest.side_panel?.default_path);
@@ -182,6 +79,7 @@ function checkManifest() {
   checkFiles('resources', manifest.resources, true);
   for (const [index, entry] of (manifest.web_accessible_resources ?? []).entries()) {
     const field = `web_accessible_resources[${index}]`;
+    if (entry.matches !== undefined) checkPatterns(`${field}.matches`, entry.matches, ALLOWED_STORE_PAGE_HOSTS);
     checkFiles(`${field}.resources`, entry.resources, true);
     checkFiles(`${field}.exclude`, entry.exclude);
   }

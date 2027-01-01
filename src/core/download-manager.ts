@@ -48,6 +48,16 @@ function withJobs<T>(operation: (jobs: StoredJob[]) => Promise<T>): Promise<T> {
   return result;
 }
 
+export function referrerOrigin(referrer?: string): string | undefined {
+  if (!referrer) return;
+  try {
+    const source = new URL(referrer);
+    if (source.protocol === 'https:' || source.protocol === 'http:') return source.origin;
+  } catch {
+    return;
+  }
+}
+
 function ruleFilter(url: string): chrome.declarativeNetRequest.RuleCondition {
   const target = new URL(url);
   target.hash = '';
@@ -79,7 +89,8 @@ async function installReferrerRule(url: string, referrer: string, jobs: StoredJo
     condition: {
       ...filter,
       isUrlFilterCaseSensitive: true,
-      resourceTypes: ['xmlhttprequest', 'media', 'image', 'other'] as chrome.declarativeNetRequest.ResourceType[],
+      initiatorDomains: [chrome.runtime.id],
+      resourceTypes: ['other'] as chrome.declarativeNetRequest.ResourceType[],
     },
   };
   const removeRuleIds = stale.map(entry => entry.id);
@@ -121,7 +132,8 @@ async function startJob(jobs: StoredJob[], params: DownloadParams): Promise<Down
     createdAt: now,
     updatedAt: now,
   };
-  if (params.referrer) job.referrer = params.referrer;
+  const origin = referrerOrigin(params.referrer);
+  if (origin) job.referrer = origin + '/';
   jobs.push(job);
   try {
     if (job.referrer && /^https?:\/\//i.test(job.url)) {
@@ -245,12 +257,10 @@ export class DownloadManager {
 
   async recoverJobsOnStartup(): Promise<{ jobs: DownloadJob[]; removedRuleIds: number[] }> {
     return withJobs(async jobs => {
-      const downloads = await chrome.downloads.search({ limit: 0 });
-      const byId = new Map(downloads.map(download => [download.id, download]));
       const owned = new Set<number>();
       for (const job of jobs) {
         if (!isActive(job)) continue;
-        const download = job.downloadId === undefined ? undefined : byId.get(job.downloadId);
+        const [download] = job.downloadId === undefined ? [] : await chrome.downloads.search({ id: job.downloadId });
         updateProgress(job, download?.bytesReceived, download?.totalBytes);
         updateStatus(job, download?.state ?? 'interrupted', download?.error);
         job.updatedAt = Date.now();

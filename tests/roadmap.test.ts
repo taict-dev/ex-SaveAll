@@ -42,7 +42,10 @@ it.each([
   const adapter = SHARED_PLATFORM_ADAPTERS.find(item => item.matches(url));
   expect(adapter?.extractMeta?.(url).postId).toBe('123');
   const host = new URL(url).hostname;
-  expect(getStorePageMatches().some(pattern => ('.' + host).endsWith(pattern.slice(5, -2)))).toBe(true);
+  expect(getStorePageMatches().some(pattern => {
+    const { protocol, hostname } = new URL(pattern);
+    return protocol === 'https:' && (host === hostname || (hostname.startsWith('*.') && ('.' + host).endsWith(hostname.slice(1))));
+  })).toBe(true);
   expect(adapter?.matches('https://' + host + '.example.org')).toBe(false);
 });
 

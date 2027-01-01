@@ -43,7 +43,7 @@ describe('remuxToMp4', () => {
 
 describe('package-extension store', () => {
   const script = join(import.meta.dirname, '../scripts/package-extension.mjs');
-  const matches = ['*://*.tiktok.com/*'];
+  const matches = ['https://*.tiktok.com/*'];
   let directory: string;
   let output: string;
 

@@ -5,7 +5,7 @@ type Site = 'shopee' | 'lazada';
 type Fields = Record<string, unknown>;
 const fields = (value: unknown): Fields => value && typeof value === 'object' ? value as Fields : {};
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : value ? [value] : [];
-const domains = getStorePageMatches().map(pattern => pattern.slice('*://*.'.length, -2));
+const domains = getStorePageMatches().map(pattern => new URL(pattern).hostname.replace(/^\*\./, ''));
 const pageDomain = (host: string) => domains.find(d => host === d || host.endsWith('.' + d));
 
 export function marketplace(host: string): Site | undefined {

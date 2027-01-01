@@ -4,7 +4,7 @@ import { defineBackground } from "wxt/utils/define-background";
 import { handleFullRuntimeMessage } from "#full-adapters";
 import { getRegisteredAdapters } from "../src/adapters/registry";
 import { getStoreHostPermissions, getStorePageMatches } from "../src/config/build-target";
-import { DownloadManager } from "../src/core/download-manager";
+import { DownloadManager, referrerOrigin } from "../src/core/download-manager";
 import { formatMediaFilename } from "../src/core/naming";
 import { extractOgImage } from "../src/core/search-image-extractor";
 import { rewriteToMaxRes } from "../src/core/max-res-rewriter";
@@ -467,14 +467,8 @@ export default defineBackground(() => {
   let nextOffscreenRuleId = 500000;
 
   async function withReferrerRules<T>(urls: string[], referrer: string | undefined, run: () => Promise<T>): Promise<T> {
-    let origin: string | undefined;
-    try {
-      if (referrer) {
-        const parsed = new URL(referrer);
-        if (parsed.protocol === "https:" || parsed.protocol === "http:") origin = parsed.origin;
-      }
-    } catch { /* ignore invalid referrer */ }
-    if (!referrer || !origin || !chrome.declarativeNetRequest?.updateSessionRules) return run();
+    const origin = referrerOrigin(referrer);
+    if (!origin || !chrome.declarativeNetRequest?.updateSessionRules) return run();
 
     const domains = [...new Set(urls.flatMap((raw) => {
       try { return [new URL(raw).hostname]; } catch { return []; }
@@ -494,8 +488,9 @@ export default defineBackground(() => {
         ],
       },
       condition: {
+        initiatorDomains: [chrome.runtime.id],
         requestDomains: domains,
-        resourceTypes: ["xmlhttprequest", "other", "media"] as chrome.declarativeNetRequest.ResourceType[],
+        resourceTypes: ["xmlhttprequest"] as chrome.declarativeNetRequest.ResourceType[],
       },
     };
     await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [ruleId], addRules: [rule] });
@@ -643,16 +638,30 @@ export default defineBackground(() => {
     console.info("[SaveAll] Installation event", reason, __BUILD_TARGET__);
   });
 
+  function forgetTab(tabId: number): void {
+    activeDocumentId.delete(tabId);
+    previousDocumentId.delete(tabId);
+    pendingRescan.delete(tabId);
+    if (tabs.delete(tabId)) scheduleSave();
+  }
+
   chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     if (changeInfo.url === undefined && !changeInfo.status) return;
     void tabsReady.then(() => {
-      const currentUrl = tabs.get(tabId)?.documentUrl;
+      const current = tabs.get(tabId);
+      const currentUrl = current?.documentUrl;
       const url = changeInfo.url ?? tab.url;
-      // Sites can emit "loading" again without a navigation. A main-frame
-      // response, not a status change, invalidates a same-URL document.
-      if (!url || url === currentUrl) return;
-      // History and fragment changes also emit "loading". Rebuild the list from the live DOM.
-      updateTab(tabId, emptyState(tabId, url));
+      if (!url) {
+        if (__BUILD_TARGET__ === "store" && changeInfo.status === "complete") forgetTab(tabId);
+        return;
+      }
+      // A second loading event can belong to the same document.
+      if (url === currentUrl) return;
+      // A DOM rescan cannot rediscover a player's network requests after an anchor jump.
+      const items = current && currentUrl?.split("#", 1)[0] === url.split("#", 1)[0]
+        ? current.items.filter(item => item.source !== "dom" && isStreamKind(item.kind)).map(item => ({ ...item, documentUrl: url }))
+        : [];
+      updateTab(tabId, { tabId, documentUrl: url, items });
       if (currentUrl) {
         pendingRescan.add(tabId);
         void chrome.tabs.sendMessage(tabId, { type: "RESCAN_TAB" } satisfies RuntimeRequest, { frameId: 0 }).catch(() => {});
@@ -661,12 +670,7 @@ export default defineBackground(() => {
   });
 
   chrome.tabs.onRemoved.addListener((tabId) => {
-    void tabsReady.then(() => {
-      activeDocumentId.delete(tabId);
-      previousDocumentId.delete(tabId);
-      pendingRescan.delete(tabId);
-      if (tabs.delete(tabId)) scheduleSave();
-    });
+    void tabsReady.then(() => forgetTab(tabId));
   });
 
   chrome.webRequest.onHeadersReceived.addListener(
@@ -727,11 +731,14 @@ export default defineBackground(() => {
         return respond(tabsReady.then(() => {
           const url = tabs.get(tabId)?.documentUrl;
           if (url && url !== request.documentUrl) return { ok: false };
-          // A cached page can return with its original document ID and no main-frame request.
-          if (pendingRescan.has(tabId) && sender.frameId === 0 && sender.documentLifecycle === "active"
+          if (sender.frameId === 0 && sender.documentLifecycle === "active"
             && sender.tab?.url === request.documentUrl && sender.documentId) {
-            pendingRescan.delete(tabId);
-            if (sender.documentId !== activeDocumentId.get(tabId)) resetDocument(tabId, request.documentUrl, sender.documentId);
+            const current = activeDocumentId.get(tabId);
+            // Only a rescan after a route change can restore the previous document from cache.
+            const rescan = pendingRescan.delete(tabId);
+            if (sender.documentId !== current && (rescan || (current && sender.documentId !== previousDocumentId.get(tabId)))) {
+              resetDocument(tabId, request.documentUrl, sender.documentId);
+            }
           }
           const missingIdOnEmptyTab = !sender.documentId && !tabs.get(tabId)?.items.length;
           if (!missingIdOnEmptyTab && !acceptDocument(tabId, sender.documentId)) return { ok: false };

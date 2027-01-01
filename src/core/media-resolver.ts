@@ -33,16 +33,17 @@ export function stripByteRangeParams(rawUrl: string): string {
 }
 
 export function classifyMediaKind(url: string, mimeType?: string, hint?: MediaKind): MediaKind | null {
+  const path = url.split(/[?#]/, 1)[0]?.replace(/\/+$/, '') ?? '';
+  if (/\/(?:beacon|pixel|collect)(?:[./]|$)/i.test(path)) return null;
   const mime = mimeBase(mimeType);
   if (/^(?:application|audio)\/(?:vnd\.apple\.mpegurl|x-mpegurl|mpegurl|dash\+xml)$/.test(mime)) return 'video';
   if (mime.startsWith('audio/')) return 'audio';
   if (mime.startsWith('video/')) return 'video';
   if (hint) return hint;
-  const path = url.split(/[?#]/, 1)[0]?.replace(/\/+$/, '') ?? '';
   for (const kind of mediaKinds) {
     if (extensions[kind].test(path)) return kind;
   }
-  if (/\.(?:html?|[cm]?js|css|woff2?|ttf|otf|eot)$|\/(?:beacon|pixel|collect)(?:[./]|$)/i.test(path)) return null;
+  if (/\.(?:html?|[cm]?js|css|woff2?|ttf|otf|eot)$/i.test(path)) return null;
 
   if (mime.startsWith('image/')) return 'image';
   if (mime === 'application/ogg') return 'audio';
@@ -166,6 +167,7 @@ export function mergeCandidatesIntoState(
       continue;
     }
     if (parsed.protocol === 'data:' || parsed.protocol === 'javascript:') continue;
+    if (parsed.hostname === 't.co' || /(?:^|\.)(?:analytics|tracking)\./.test(parsed.hostname)) continue;
     let kind = classifyMediaKind(parsed.href, candidate.mimeType, candidate.kind);
     const url = kind === 'video' || kind === 'audio' ? stripByteRangeParams(parsed.href) : parsed.href;
     const canonicalUrl = buildCanonicalMediaKey(url);

@@ -47,7 +47,7 @@ export default defineConfig({
     ...(isFullTarget(target) ? { key: FULL_MANIFEST_KEY } : {}),
     permissions: isFullTarget(target)
       ? ['activeTab', 'contextMenus', 'storage', 'downloads', 'declarativeNetRequest', 'offscreen', 'sidePanel', 'webRequest', 'nativeMessaging']
-      : ['activeTab', 'contextMenus', 'storage', 'downloads', 'declarativeNetRequest', 'offscreen', 'sidePanel', 'webRequest'],
+      : ['contextMenus', 'storage', 'downloads', 'declarativeNetRequestWithHostAccess', 'offscreen', 'sidePanel', 'webRequest'],
     host_permissions: isFullTarget(target) ? ['http://*/*', 'https://*/*'] : getStoreHostPermissions(),
     side_panel: { default_path: 'sidepanel.html' },
   },

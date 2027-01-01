@@ -67,7 +67,7 @@ export default defineContentScript({
       const url = resolveUrl(candidate.url);
       if (!url) return;
       const mimeType = candidate.mimeType?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
-      const key = url.href + "\n" + mimeType;
+      const key = url.href + "\n" + mimeType + "\n" + (candidate.width ?? "") + "x" + (candidate.height ?? "");
       if (seen.has(key)) return;
       pending.set(key, { ...pending.get(key), ...candidate, url: url.href, ...(mimeType && { mimeType }) });
       schedule();
@@ -77,7 +77,7 @@ export default defineContentScript({
       scan(element, candidate => add({ ...candidate, source: "dom" }));
     }
 
-    async function flush() {
+    async function flush(announceDocument = false) {
       window.clearTimeout(timer);
       for (const root of roots) {
         if (root.matches(selector)) inspect(root);
@@ -85,7 +85,7 @@ export default defineContentScript({
       }
       roots.clear();
       timer = undefined;
-      if (!pending.size) return true;
+      if (!pending.size && !announceDocument) return true;
       const batchSeen = seen;
       const keys = Array.from(pending.keys());
       const request: RuntimeRequest = {
@@ -175,9 +175,15 @@ export default defineContentScript({
       return true;
     });
 
-    scanDocument();
-    if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", scanDocument, { once: true });
+    function onReady() {
+      scanDocument();
+      // An empty document can replace a page at the same URL without a main-frame response.
+      void flush(true);
     }
+
+    if (document.readyState === "loading") {
+      scanDocument();
+      document.addEventListener("DOMContentLoaded", onReady, { once: true });
+    } else onReady();
   },
 });

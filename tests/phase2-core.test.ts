@@ -65,6 +65,18 @@ const clip: RawMediaCandidate = {
 }
 
 describe('mergeCandidatesIntoState', () => {
+  it('keeps photos while excluding tracking endpoints regardless of discovery source', () => {
+    const photo = 'https://cdn.example/photos/pixel-art.png'
+    const state = mergeCandidatesIntoState(tab, [
+      { url: 'https://t.co/i/adsct', kind: 'image', source: 'dom' },
+      { url: 'https://analytics.twitter.com/i/adsct', mimeType: 'image/gif', source: 'webRequest' },
+      { url: 'https://ubta.tracking.shopee.vn/event.png', source: 'hook' },
+      { url: 'https://cdn.example/pixel.gif?id=1', kind: 'image', source: 'dom' },
+      { url: photo, kind: 'image', source: 'dom' },
+    ], [])
+    expect(state.items.flatMap(item => item.variants.map(v => v.url))).toEqual([photo])
+  })
+
   it('deduplicates repeated observations within one tab and document', () => {
     const first = mergeCandidatesIntoState(tab, [clip, { ...clip }], [])
     expect(first.items).toHaveLength(1)
@@ -227,10 +239,34 @@ function startBackground() {
   function state(tabId = tab.tabId) {
     return call({ type: 'GET_TAB_STATE', tabId })
   }
-  return { discover, state, headers, update, sendMessage }
+  return { call, discover, state, headers, update, sendMessage }
 }
 
 describe('Gallery navigation', () => {
+  it('keeps network playback across a fragment change and clears it on a new route', async () => {
+    const { discover, state, update, headers } = startBackground()
+    const playlist = 'https://cdn.example/master.m3u8'
+    await discover('first', pageUrl)
+    headers({ tabId: tab.tabId, documentId: 'first', type: 'xmlhttprequest', statusCode: 200, url: playlist })
+    const anchor = pageUrl + '#photos'
+    update(tab.tabId, { url: anchor }, { url: anchor })
+    expect(await state()).toMatchObject({ documentUrl: anchor, items: [{ documentUrl: anchor, variants: [{ url: playlist }] }] })
+    const next = pageUrl + '?page=2'
+    update(tab.tabId, { url: next }, { url: next })
+    expect(await state()).toMatchObject({ documentUrl: next, items: [] })
+  })
+
+  it('clears only the affected tab when the new page URL is inaccessible', async () => {
+    const { discover, state, update, sendMessage } = startBackground()
+    await discover('old', pageUrl)
+    await discover('other', pageUrl, mediaUrl, 8)
+    update(tab.tabId, { status: 'loading' }, {})
+    update(tab.tabId, { status: 'complete' }, {})
+    expect(await state()).toMatchObject({ documentUrl: '', items: [] })
+    expect(await state(8)).toMatchObject({ documentUrl: pageUrl, items: [{ variants: [{ url: mediaUrl }] }] })
+    expect(sendMessage).not.toHaveBeenCalled()
+  })
+
   it.each(['?page=2', '#photos'])('rescans only the current route after a same-document load of %s', async suffix => {
     const { discover, state, update, sendMessage } = startBackground()
     const url = pageUrl + suffix
@@ -266,6 +302,23 @@ describe('Gallery navigation', () => {
     expect(await discover('new', pageUrl, alternativeUrl)).toEqual({ ok: true })
     update(tab.tabId, { status: 'loading' }, { url: pageUrl })
     expect(await state()).toMatchObject({ items: [{ variants: [{ url: alternativeUrl }] }] })
+  })
+
+  it('replaces the previous document on a same-URL reload without successful main-frame headers', async () => {
+    const { call, discover, state, update, headers } = startBackground()
+    await discover('old', pageUrl)
+    update(tab.tabId, { status: 'loading' }, { url: pageUrl })
+    headers({ tabId: tab.tabId, type: 'main_frame', statusCode: 404, url: pageUrl })
+    expect(await discover('subframe', pageUrl, alternativeUrl, tab.tabId, 1)).toEqual({ ok: false })
+    const request: RuntimeRequest = { type: 'MEDIA_DISCOVERED', documentUrl: pageUrl, candidates: [] }
+    const sender = { tab: { id: tab.tabId, url: pageUrl }, frameId: 0, documentId: 'empty' }
+    expect(await call(request, { ...sender, documentLifecycle: 'prerender' })).toEqual({ ok: false })
+    expect(await discover('new', pageUrl, alternativeUrl)).toEqual({ ok: true })
+    expect(await discover('old', pageUrl)).toEqual({ ok: false })
+    expect(await state()).toMatchObject({ items: [{ variants: [{ url: alternativeUrl }] }] })
+    update(tab.tabId, { status: 'loading' }, { url: pageUrl })
+    expect(await call(request, { ...sender, documentLifecycle: 'active' })).toEqual({ ok: true })
+    expect(await state()).toMatchObject({ documentUrl: pageUrl, items: [] })
   })
 
   it('retains the active document on a second loading event with no URL or main-frame response', async () => {
@@ -304,10 +357,12 @@ function getById<T>(entries: ReadonlyMap<number, T>, id: number | undefined): T 
 
 function expectScopedReferrer(rule: Rule) {
   expect(rule.action.type).toBe('modifyHeaders')
+  expect(rule.condition.initiatorDomains).toEqual(['a'.repeat(32)])
+  expect(rule.condition.resourceTypes).toEqual(['other'])
   expect(rule.action.requestHeaders).toContainEqual(expect.objectContaining({
     header: expect.stringMatching(/^referer$/i),
     operation: 'set',
-    value: pageUrl,
+    value: 'https://site.example/',
   }))
   if (rule.condition.regexFilter) {
     const target = new RegExp(rule.condition.regexFilter)
@@ -319,7 +374,7 @@ function expectScopedReferrer(rule: Rule) {
   }
 }
 
-const request = { tabId: tab.tabId, mediaId: 'clip', variantId: 'original', url: mediaUrl, filename: 'clip.mp4', referrer: pageUrl, totalBytes: 1024 }
+const request = { tabId: tab.tabId, mediaId: 'clip', variantId: 'original', url: mediaUrl, filename: 'clip.mp4', referrer: pageUrl + '?query=private#fragment', totalBytes: 1024 }
 
 describe('DownloadManager', () => {
   it.each(['complete', 'interrupted'] as const)('removes the scoped Referer rule when a download becomes %s', async state => {
@@ -335,6 +390,7 @@ describe('DownloadManager', () => {
       downloadId: item.id, ruleId: rule.id, bytesReceived: 0, totalBytes: request.totalBytes,
     })
     expectScopedReferrer(rule)
+    expect(job).toMatchObject({ referrer: 'https://site.example/' })
     expect(downloads.download).toHaveBeenCalledWith(expect.objectContaining({ url: mediaUrl }))
     const [downloadOrder] = downloads.download.mock.invocationCallOrder
     if (downloadOrder === undefined) throw new Error('Missing download call')
@@ -347,6 +403,14 @@ describe('DownloadManager', () => {
       bytesReceived: state === 'complete' ? request.totalBytes : 0, totalBytes: request.totalBytes,
     })
     expect(updated).not.toHaveProperty('ruleId')
+    expect(rules.size).toBe(0)
+  })
+
+  it('ignores non-web referrers without blocking the download', async () => {
+    const { rules } = mockChrome()
+    const job = await new DownloadManager().startDownload({ ...request, referrer: 'data:text/plain,private' })
+    expect(job.status).toBe('downloading')
+    expect(job).not.toHaveProperty('referrer')
     expect(rules.size).toBe(0)
   })
 
@@ -430,7 +494,7 @@ describe('DownloadManager', () => {
     const restarted = new DownloadManager()
     const recovered = await restarted.recoverJobsOnStartup()
     expect(storage.session.get).toHaveBeenCalled()
-    expect(downloads.search).toHaveBeenCalledWith({ limit: 0 })
+    expect(downloads.search.mock.calls).toEqual([[{ id: active.id }], [{ id: completed.id }], [{ id: missing.id }]])
     expect(downloads.download).toHaveBeenCalledTimes(3)
     expect([...rules.values()]).toEqual([activeRule])
 
@@ -445,5 +509,20 @@ describe('DownloadManager', () => {
     expect(jobs[1]).not.toHaveProperty('ruleId')
     expect(jobs[2]).not.toHaveProperty('ruleId')
     expect(jobs).not.toContainEqual(expect.objectContaining({ downloadId: unrelatedId }))
+  })
+
+  it('skips browser history when there are no active downloads with IDs', async () => {
+    const { downloads, storage } = mockChrome()
+    const manager = new DownloadManager()
+    await manager.recoverJobsOnStartup()
+    expect(downloads.search).not.toHaveBeenCalled()
+    const job = await manager.startDownload(request)
+    await manager.cancelDownload(job.id)
+    const [cancelled] = await manager.loadJobs()
+    await storage.session.set({ downloadall_jobs_v1: [cancelled, { ...job, id: 'queued', status: 'queued', downloadId: undefined }] })
+    downloads.search.mockClear()
+    const recovered = await manager.recoverJobsOnStartup()
+    expect(downloads.search).not.toHaveBeenCalled()
+    expect(recovered.jobs).toMatchObject([{ status: 'cancelled' }, { status: 'interrupted' }])
   })
 })
