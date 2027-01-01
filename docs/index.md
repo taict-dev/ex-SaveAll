@@ -15,8 +15,9 @@ Thêm mỗi tài liệu mới vào mục lục kèm một dòng mô tả ngắn.
 - [v1-mvp.md](plan/v1-mvp.md) — phạm vi và kế hoạch triển khai bản MVP v1.
 
 ## ref/ — tra cứu ổn định
-- [commands.md](ref/commands.md) — lệnh kiểm tra PR và trạng thái các lệnh phát triển tiện ích.
+- [commands.md](ref/commands.md) — lệnh kiểm tra PR, đóng gói tiện ích và cập nhật trang chính sách trên Cloudflare Pages.
 - [privacy-policy.md](ref/privacy-policy.md) — chính sách quyền riêng tư của SaveAll trên Chrome Web Store và Microsoft Edge Add-ons.
+- [store-submission.md](ref/store-submission.md) — mô tả, ảnh chụp, giải trình quyền, dữ liệu và hướng dẫn kiểm thử cho hai cửa hàng.
 
 ## research/ — khảo sát, so sánh, theo thời điểm
 - [product-distribution-strategy.md](research/product-distribution-strategy.md) — nghiên cứu chiến lược phân phối sản phẩm.

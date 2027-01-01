@@ -4,11 +4,23 @@ Tệp này dùng định dạng Keep a Changelog và đánh số phiên bản th
 
 ## [Unreleased]
 
+### Added
+
+- Công bố [chính sách quyền riêng tư của bản Store](https://saveall.taict.dev/privacy/) bằng tiếng Việt và tiếng Anh.
+
+### Changed
+
+- Bản Store chỉ xin quyền trên các miền HTTPS đã liệt kê, bỏ `activeTab` và dùng `declarativeNetRequestWithHostAccess` để giới hạn quy tắc sửa header.
+- Khi khởi động lại, tiện ích chỉ tra cứu các lượt tải đang theo dõi theo mã. Gallery chờ người dùng yêu cầu xem trước ảnh chưa rõ kích thước.
+
 ### Fixed
 
+- Ngăn Cloudflare chèn mã Web Analytics vào trang chính sách, giữ nguyên thống kê trang chủ.
 - Ghép đúng hình và tiếng khi tải DASH có hai track riêng.
 - Giảm lượng RAM khi ghép HLS bằng cách ghi từng nhóm phân đoạn vào tệp tạm trên máy.
 - Giữ danh sách Gallery khi trang báo đang tải lần nữa và quét lại khi URL trong cùng tài liệu thay đổi.
+- Xóa dữ liệu cũ khi nạp lại cùng URL, giữ luồng khi chỉ đổi phần sau dấu # và loại ảnh theo dõi đã nhận diện khỏi Gallery.
+- Tiếp tục ghép HLS khi một đoạn MPEG-TS chỉ có bảng thông tin mà chưa có mẫu âm thanh hoặc hình ảnh.
 
 ## [0.5.0] - 2026-12-27
 
