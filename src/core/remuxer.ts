@@ -47,10 +47,10 @@ export async function* remuxHlsSegments(input: AsyncIterable<Uint8Array>): Async
       yield bytes;
       continue;
     }
+    if (detectStreamFormat(bytes) !== 'ts') throw new Error('Invalid MPEG-TS segment.');
     transmux ??= createTransmuxer();
-    const parts = transmux(bytes);
-    if (!parts.length) throw new Error('Cannot convert this MPEG-TS segment to MP4.');
-    yield* parts;
+    // A segment containing only transport tables emits no MP4 samples.
+    yield* transmux(bytes);
   }
 }
 
