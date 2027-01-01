@@ -8,6 +8,7 @@ export function directVariants(item: MediaItem) {
       (v) =>
         /^https?:\/\//i.test(v.url) &&
         !v.isBlob &&
+        !(item.kind === "image" && v.width === 1 && v.height === 1) &&
         !/\.(m3u8|mpd|m4s|ts)([?#]|$)/i.test(v.url) &&
         !/mpegurl|dash\+xml/i.test(v.mimeType || ""),
     )

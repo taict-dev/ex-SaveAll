@@ -76,6 +76,7 @@ article:has(:checked) {
   outline: 2px solid var(--accent);
 }
 article img,
+article button,
 article video,
 article audio {
   width: 100%;

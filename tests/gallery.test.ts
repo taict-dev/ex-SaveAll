@@ -55,3 +55,9 @@ it("offers original quality alongside the exact thumbnail", () => {
   ]);
   expect(directVariants({ ...item, variants: options })).toHaveLength(2);
 });
+
+it("excludes one-pixel images before generating originals without hiding unknown sizes", () => {
+  const pixel = { ...variants[0], url: "https://i.pinimg.com/236x/a.jpg", width: 1, height: 1 };
+  const unknown = { ...variants[1], width: undefined, height: undefined };
+  expect(directVariants({ ...item, variants: [pixel, unknown] })).toEqual([unknown]);
+});

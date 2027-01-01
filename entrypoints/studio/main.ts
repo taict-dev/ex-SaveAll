@@ -90,6 +90,14 @@ function render() {
     const preview = document.createElement(
       item.kind === "image" ? "img" : item.kind === "video" ? "video" : "audio",
     );
+    const loadPreview = document.createElement("button");
+    loadPreview.textContent = translate("Load preview");
+    loadPreview.hidden = true;
+    loadPreview.onclick = () => {
+      preview.src = variants[options.selectedIndex].url;
+      preview.hidden = false;
+      loadPreview.hidden = true;
+    };
     if (preview instanceof HTMLImageElement) {
       preview.loading = "lazy";
       preview.referrerPolicy = "no-referrer";
@@ -121,7 +129,13 @@ function render() {
       const v = variants[options.selectedIndex];
       const url = v.url;
       choices.set(item.id, v.id);
-      if (preview.src !== url) preview.src = url;
+      if (preview.src !== url) {
+        const defer = preview instanceof HTMLImageElement && !(v.width && v.height);
+        preview.hidden = defer;
+        loadPreview.hidden = !defer;
+        if (defer) preview.removeAttribute("src");
+        else preview.src = url;
+      }
       const ext =
         new URL(url).pathname.match(/\.[a-z0-9]{2,5}$/i)?.[0] ||
         (item.kind === "image"
@@ -146,7 +160,7 @@ function render() {
     if (preview instanceof HTMLImageElement)
       preview.onclick = () => check.click();
     sync();
-    card.append(preview, check, title, options);
+    card.append(preview, loadPreview, check, title, options);
     grid.append(card);
   }
   updateCount();
@@ -209,7 +223,7 @@ async function save(zip: boolean) {
   )
     return;
   const tab = await chrome.tabs.get(tabId);
-  if (tab.url && sourceUrl && tab.url !== sourceUrl)
+  if (sourceUrl && tab.url !== sourceUrl)
     throw Error("Source page changed. Refresh the gallery.");
   if (zip) await call({ type: "QUICK_DOWNLOAD_ZIP", exact: true, entries });
   else

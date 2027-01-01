@@ -66,6 +66,7 @@ const phrases: Record<string, string[]> = {
     "형식 (jpg, mp4)",
   ],
   "Check sizes": ["Đo dung lượng", "检查大小", "容量を確認", "크기 확인"],
+  "Load preview": ["Tải ảnh xem trước", "加载预览", "プレビューを読み込む", "미리보기 불러오기"],
   "Select visible": [
     "Chọn đang hiện",
     "选择可见项",
